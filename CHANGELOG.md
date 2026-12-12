@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/)
 (PEP 440 compatible).
 
+## [0.5.1] - 2026-12-12
+
+### Added
+
+- PRD-02 V1.1 dual identity chains: `ActorContext` admin vs runtime,
+  `X-AS-Actor-Context`, audit `actor_context`, schema **v5**.
+- Admin-only grant/approve/session-revoke gates; runtime-only authz check and
+  session bind/continue.
+- Console forces Admin Actor header; rejects runtime-only login tokens.
+- V1.1 deliverables refresh, G-02-01～09 remap, WP-02-H baseline change request.
+
+### Changed
+
+- Package version 0.5.1; formal gates follow PRD-02 V1.1 / baseline V1.4.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added
@@ -31,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/)
 
 - Revoke SLA (100 rounds) passed on synthetic principals at 192.168.99.69
   isolated stack; PER_SESSION `runsc` isolation remains BLOCKED.
-- WP-02-H Hindsight deferred.
+- WP-02-H Hindsight deferred (superseded by V1.1 baseline-change path in 0.5.1).
 
 ## [0.4.0] - 2026-12-12
 

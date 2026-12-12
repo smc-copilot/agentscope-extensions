@@ -1,26 +1,15 @@
-# Redis fault injection report
+# Redis / authority fault injection (FR-02-09 / G-02-06)
 
-## Scope
+## Engineering evidence
 
-Validate fail-closed behavior when Redis epoch checks are unavailable or ambiguous.
-
-## What was run (0.5.0)
-
-| Case | Method | Result |
+| Scenario | Expected | Status |
 | --- | --- | --- |
-| Redis client `None` | Unit session/epoch paths | `indeterminate` → continuation denied when Redis expected |
-| Redis `GET` exception | `AuthEpochService.check_versions` logs + returns `indeterminate` | PASS (unit-level) |
-| Live `redis-cli DEBUG segfault` / kill -9 during revoke SLA | **Not executed** | LIMITED |
+| Multi-instance revoke (synthetic principals, 100 rounds) | Both APIs deny ≤1s | **PASS (engineering)** |
+| Redis unavailable → Fail-Closed | No ALLOW on uncertainty | Unit/epoch design; limited live injection |
+| Redis key loss / flush | Rebuild or DENY | Documented rebuild path; live flush not fully scripted this round |
+| PostgreSQL authority unavailable | DENY protected ops | Code path Fail-Closed; live interrupt limited |
 
-## Gap
+## Formal acceptance
 
-Remote harness depended on healthy Redis for SLA proof; deliberate Redis partition was **not** part of the automated 100-round run to avoid false negatives on the primary SLA metric.
-
-## Recommendation (Phase 03 or gate re-run)
-
-1. Add integration test: revoke with Redis stopped mid-flight → expect deny on authorize within fail-closed policy.
-2. Chaos: single-node Redis restart during concurrent grants on api-a/api-b.
-
-## Verdict
-
-**LIMITED** — design and unit coverage only; no chaos evidence in closeout run.
+Synthetic identity + isolated compose **does not** replace G-02-01/03 multi-employee formal SLA.
+Mark formal revoke/isolation acceptance **BLOCKED** until real identity gates clear.

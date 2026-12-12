@@ -1,14 +1,16 @@
-# Known issues / limitations — Phase 02
+# Known issues (Phase 02 / V1.1)
 
-1. **G-02-01 BLOCKED** — No live Casdoor forwarder; Extension uses mock in harness and dev.
-2. **G-02-02 BLOCKED** — Public nginx entry still maps to Basic user `admin` only.
-3. **G-02-03 BLOCKED** — Cannot prove non-admin native UI denial (no second account).
-4. **G-02-04 BLOCKED** — CI workflow file not pushed; use `docs/phase-1/ci-workflow.proposed.yml` when `workflow` scope available.
-5. **G-02-05 BLOCKED** — Per-user `forward_subject` not live at AgentScope edge.
-6. **G-02-06 BLOCKED** — Org source unset; manual mapping tables only.
-7. **runsc MISSING** — PER_SESSION sandbox isolation not demonstrable on harness host.
-8. **PostgreSQL backend** — DDL shipped; runtime default remains SQLite in 0.5.0.
-9. **Redis chaos** — Fail-closed covered in unit tests; no live fault injection report.
-10. **WP-02-H** — Hindsight deferred; do not enable in production configs.
-11. **Revoke SLA** — Synthetic principals; does not substitute formal employee acceptance.
-12. **Phase 01 carryover** — TLS verify off for self-signed cert at 192.168.99.69; service-account visibility limitation (S1-04) still applies outside forwarder path.
+| ID | Issue | Status |
+| --- | --- | --- |
+| G-02-01 | External Agent employee protocol not live-proven | BLOCKED |
+| G-02-02 | Console live management IdP evidence incomplete | PARTIAL |
+| G-02-03 | Edge still single Basic admin | BLOCKED |
+| G-02-04 | Org/dept authoritative source unconfirmed | BLOCKED |
+| G-02-05 | Extension→AgentScope Basic SA must not be sold as employee isolation | DOCUMENTED |
+| G-02-07 | Workspace ID vs PER_SESSION not measured this round | BLOCKED |
+| G-02-08 | runsc / OpenSandbox missing on harness | BLOCKED |
+| G-02-09 | Hindsight unavailable | BLOCKED + baseline change request |
+| Legacy | CI workflow file needs `workflow` OAuth scope | Known (not V1.1 G-02 primary) |
+| Legacy | S1-15 native UI non-admin gate | Known from Phase 1 |
+
+Critical overruns (cross-employee access, revoke continue, Redis wrong ALLOW) remain **FAILED** if observed — none claimed fixed beyond engineering tests.

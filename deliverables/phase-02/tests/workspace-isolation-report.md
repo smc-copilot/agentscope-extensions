@@ -1,30 +1,23 @@
-# Workspace isolation report
+# Workspace isolation report (G-02-07 / G-02-08)
 
-## Requirement (PRD-02)
+**Verdict: BLOCKED**
 
-PER_SESSION workspaces with OS-level isolation (target: gVisor `runsc`) so one employee session cannot access another's files or network namespace.
+## G-02-07 — Workspace ID vs PER_SESSION
 
-## Implementation (0.5.0)
+| Step | Result |
+| --- | --- |
+| AgentScope v2.0.13 public Workspace API probe in isolated harness | NOT RUN safely |
+| Explicit client `workspace_id` bypass of `PER_SESSION` | **UNVERIFIED** |
+| Cross-employee writable dir reuse | **UNVERIFIED** |
 
-- Data model: `workspace_binding.runtime_ref` reserved for sandbox handle.
-- API: create binding allocates `workspace_id`; no host sandbox launcher in Extension.
+Reason: harness host lacks measured sandbox boundary; prior Phase-00 KI-03 remains a risk note, not a Phase-02 pass.
 
-## Harness check
+## G-02-08 — runsc / OpenSandbox
 
-On 192.168.99.69 isolated deploy:
+| Check | Result |
+| --- | --- |
+| `runsc` on 192.168.99.69 | **MISSING** |
+| OpenSandbox wired in Phase-02 compose | **NO** |
+| Process/filesystem isolation evidence | **BLOCKED** |
 
-```text
-runsc: NOT FOUND
-```
-
-## Tests
-
-| Level | Coverage | Result |
-| --- | --- | --- |
-| Unit | Binding rows scoped to `employee_id` | PASS |
-| Unit | Manager-only workspace GET | PASS |
-| Live | Cross-tenant FS/network isolation | **BLOCKED** |
-
-## Verdict
-
-**BLOCKED** — logical binding only; formal workspace isolation evidence deferred until `runsc` (or approved runtime) is installed and wired to `runtime_ref`.
+Do **not** treat Session/Workspace *binding API unit tests* as physical isolation proof.

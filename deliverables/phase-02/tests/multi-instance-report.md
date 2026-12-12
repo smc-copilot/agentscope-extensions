@@ -1,28 +1,12 @@
-# Multi-instance coherence report
+# Multi-instance report
 
-## Architecture under test
-
-Two Uvicorn processes (`api-a`, `api-b`) share:
-
-- One SQLite database file (WAL serialized via `ConnectionGuard`)
-- One Redis for version mirrors
-
-Grant/revoke executed on **instance A**; authorization reads on **A and B**.
-
-## Scenarios
-
-| Scenario | Result |
+| Item | Value |
 | --- | --- |
-| Post-grant invoke ALLOW on both instances | PASS (within revoke SLA loop) |
-| Post-revoke invoke DENY/REVOKED on both ≤1s | PASS (100 rounds) |
-| Concurrent unrelated grants | Covered indirectly via per-round isolation |
-| Split-brain without Redis | Not exercised (Redis required in harness) |
+| Host | 192.168.99.69 (isolated `asext-p2-*` only) |
+| Services | postgres, redis, api-a (:19090), api-b (:19091) |
+| Revoke rounds | 100 |
+| Result | Engineering **PASS** (`revoke_sla_exit=0`) |
+| Identity | Synthetic mock (`actor_context` admin/runtime) |
+| Cleanup | `compose down -v` + `/tmp/asext-p2-*` CLEAN |
 
-## Observations
-
-- Version bumps visible through shared SQLite even if Redis publish fails (DB is source of truth).
-- Redis accelerates cross-process visibility; SLA test used both stores.
-
-## Formal acceptance
-
-Synthetic mock tokens only — complements but does not replace G-02-01/02 live multi-employee proof.
+Production AgentScope / nginx **untouched**.
