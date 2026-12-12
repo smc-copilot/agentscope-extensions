@@ -12,7 +12,10 @@ from agentscope_extensions.evaluation.models import (
     EvaluationEvidence,
     EvaluationRequest,
 )
-from agentscope_extensions.exceptions import IntegrationNotConfiguredError
+from agentscope_extensions.exceptions import (
+    EvaluationGateError,
+    IntegrationNotConfiguredError,
+)
 
 
 class EvaluationAdapter(Protocol):
@@ -34,7 +37,7 @@ class LocalEvaluationAdapter:
         dataset = self.datasets.get(request.dataset_version)
         if dataset is None:
             raise KeyError(f"unknown dataset {request.dataset_version}")
-        passed = bool(dataset.get("passed", True))
+        passed = _explicit_passed(dataset.get("passed"), source=self.name)
         report = {
             "tool": self.name,
             "dataset_version": request.dataset_version,
@@ -78,7 +81,7 @@ class ExternalEvaluationAdapter:
         report = dict(raw)
         report.setdefault("tool", self.name)
         report.setdefault("bundle_sha256", request.bundle_sha256)
-        passed = bool(report.get("passed"))
+        passed = _explicit_passed(report.get("passed"), source=self.name)
         return EvaluationEvidence(
             evidence_id=str(report.get("evidence_id") or self.new_id()),
             expert_id=request.expert_id,
@@ -93,6 +96,16 @@ class ExternalEvaluationAdapter:
             langfuse_trace_id=request.langfuse_trace_id
             or report.get("langfuse_trace_id"),
         )
+
+
+def _explicit_passed(value: Any, *, source: str) -> bool:
+    if value is True:
+        return True
+    if value is False:
+        return False
+    raise EvaluationGateError(
+        f"{source} evaluation did not declare an explicit boolean passed flag"
+    )
 
 
 def deepeval_adapter(

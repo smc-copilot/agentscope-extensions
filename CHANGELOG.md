@@ -14,6 +14,18 @@ floating `main` or `latest`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Secret scanning rejects credential userinfo and query parameters in URLs.
+- Install saga idempotency keys are scoped to expert, version, and bundle hash.
+- Published and deprecated bundles cannot be re-signed or re-evaluated.
+- Evaluation evidence stays bound to the hash that was actually evaluated.
+- Skill/SOP locks fail closed when the catalog has no sha256.
+- AgentScope catalog rows are checked for missing and revoked runtimes.
+- Import validates the raw YAML mapping before parse coercion.
+- Evaluation adapters require an explicit boolean `passed` flag.
+- Bundle archives cap member count and payload size.
+
 ### Added
 
 - Expert asset management (P2-A/B/C/D, plan §8): ExpertBundle schema,

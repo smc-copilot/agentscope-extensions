@@ -30,7 +30,11 @@ def validate_package(
     verifier: SignatureVerifier | None = None,
     require_signature: bool = False,
 ) -> ValidationReport:
-    manifest = package.bundle.to_dict()
+    manifest = (
+        package.source_manifest
+        if package.source_manifest is not None
+        else package.bundle.to_dict()
+    )
     assert_no_secrets(manifest, package.files)
     validate_schema(manifest)
     verify_files(package.bundle.files, package.files)

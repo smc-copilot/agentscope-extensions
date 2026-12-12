@@ -153,6 +153,9 @@ class ReleaseManager:
             and existing.expert_id == expert_id
             and existing.expert_version == expert_version
         ):
+            expected = (existing.rollback_evidence or {}).get("target_bundle_sha256")
+            if expected is not None and expected != record.bundle_sha256:
+                raise SagaError("idempotency key already used for a different bundle")
             return record, existing
         if record.status is not VersionStatus.APPROVED:
             raise ReleaseStateError(

@@ -42,24 +42,14 @@ def lock_dependencies(
     locked: list[LockedDependency] = []
     issues: list[str] = []
     runtime = catalog.agentscope_runtime()
-    if not runtime_satisfies(runtime, bundle.agentscope.compatible):
-        issues.append(
-            "agentscope runtime "
-            f"{runtime} does not satisfy {bundle.agentscope.compatible}"
-        )
+    spec = bundle.agentscope.compatible
+    if not runtime_satisfies(runtime, spec):
+        issues.append(f"agentscope runtime {runtime} does not satisfy {spec}")
+    _lock_agentscope(catalog, runtime, spec, locked, issues)
     for skill in bundle.skills:
         _check_skill_compat(skill, runtime, issues)
     for kind, resource_id, version, required in bundle.dependency_refs():
         if kind == "agentscope":
-            locked.append(
-                LockedDependency(
-                    kind=kind,
-                    resource_id=resource_id,
-                    version=version,
-                    required=required,
-                    source="agentscope",
-                )
-            )
             continue
         record = catalog.get(KIND_MAP[kind], resource_id, version)
         declared_sha = _declared_sha(bundle, kind, resource_id)
@@ -73,8 +63,9 @@ def lock_dependencies(
                 issues.append(f"revoked {kind} {resource_id}@{version}")
             elif required and record.availability is ResourceAvailability.MISSING:
                 issues.append(f"missing required {kind} {resource_id}@{version}")
-            if record.sha256 and declared_sha and record.sha256 != declared_sha:
-                issues.append(f"sha256 mismatch for {kind} {resource_id}@{version}")
+            _check_declared_sha(
+                kind, resource_id, version, declared_sha, record.sha256, issues
+            )
         locked.append(
             LockedDependency(
                 kind=kind,
@@ -99,6 +90,63 @@ def assert_dependencies_ready(
             issues=list(report.issues),
         )
     return report.locked
+
+
+def _lock_agentscope(
+    catalog: ResourceCatalog,
+    runtime: str,
+    spec: str,
+    locked: list[LockedDependency],
+    issues: list[str],
+) -> None:
+    record = catalog.get(KIND_MAP["agentscope"], "core", runtime)
+    if record is None:
+        record = catalog.get(KIND_MAP["agentscope"], "core", spec)
+    if record is None:
+        issues.append(f"missing required agentscope core@{runtime}")
+        availability = ResourceAvailability.MISSING.value
+        source = "agentscope"
+        sha256 = None
+    else:
+        availability = record.availability.value
+        source = record.source or "agentscope"
+        sha256 = record.sha256
+        if record.availability is ResourceAvailability.REVOKED:
+            issues.append(f"revoked agentscope core@{record.version}")
+        elif record.availability is ResourceAvailability.MISSING:
+            issues.append(f"missing required agentscope core@{record.version}")
+    locked.append(
+        LockedDependency(
+            kind="agentscope",
+            resource_id="core",
+            version=runtime,
+            required=True,
+            sha256=sha256,
+            source=source,
+            availability=availability,
+        )
+    )
+
+
+def _check_declared_sha(
+    kind: str,
+    resource_id: str,
+    version: str,
+    declared_sha: str | None,
+    catalog_sha: str | None,
+    issues: list[str],
+) -> None:
+    if not declared_sha:
+        return
+    if kind not in {"skill", "sop"}:
+        if catalog_sha and catalog_sha != declared_sha:
+            issues.append(f"sha256 mismatch for {kind} {resource_id}@{version}")
+        return
+    if not catalog_sha:
+        issues.append(f"catalog sha256 missing for {kind} {resource_id}@{version}")
+        return
+    if catalog_sha != declared_sha:
+        issues.append(f"sha256 mismatch for {kind} {resource_id}@{version}")
 
 
 def _declared_sha(bundle: ExpertBundle, kind: str, resource_id: str) -> str | None:

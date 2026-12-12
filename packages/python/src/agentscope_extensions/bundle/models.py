@@ -191,3 +191,4 @@ class BundlePackage:
 
     bundle: ExpertBundle
     files: dict[str, bytes] = field(default_factory=dict)
+    source_manifest: dict[str, Any] | None = None

@@ -74,8 +74,10 @@ class InstallSagaRunner:
         actor: str,
         idempotency_key: str,
     ) -> InstallSaga:
+        digest = sha256_canonical(package.bundle.unsigned_dict())
         existing = self.store.get_by_key(idempotency_key)
         if existing is not None:
+            _assert_same_install_target(existing, package, digest)
             return existing
         now = isoformat_utc(self.clock())
         saga = InstallSaga(
@@ -92,9 +94,7 @@ class InstallSagaRunner:
                 "previous_snapshot": _snapshot_payload(
                     self.runtime, package.bundle.expert_id
                 ),
-                "target_bundle_sha256": sha256_canonical(
-                    package.bundle.unsigned_dict()
-                ),
+                "target_bundle_sha256": digest,
             },
         )
         self.store.save(saga)
@@ -109,6 +109,9 @@ class InstallSagaRunner:
         actor: str,
     ) -> InstallSaga:
         saga = self.store.get(saga_id)
+        _assert_same_install_target(
+            saga, package, sha256_canonical(package.bundle.unsigned_dict())
+        )
         if saga.status is SagaStatus.SUCCEEDED:
             return saga
         saga.status = SagaStatus.RUNNING
@@ -145,6 +148,9 @@ class InstallSagaRunner:
         actor: str,
     ) -> InstallSaga:
         saga = self.store.get(saga_id)
+        _assert_same_install_target(
+            saga, package, sha256_canonical(package.bundle.unsigned_dict())
+        )
         if saga.status is SagaStatus.SUCCEEDED:
             return saga
         failed = [step for step in saga.steps if step.status is StepStatus.FAILED]
@@ -165,6 +171,9 @@ class InstallSagaRunner:
         actor: str,
     ) -> InstallSaga:
         saga = self.store.get(saga_id)
+        _assert_same_install_target(
+            saga, package, sha256_canonical(package.bundle.unsigned_dict())
+        )
         if saga.status is SagaStatus.SUCCEEDED:
             raise SagaError("successful saga must be rolled back via release rollback")
         context = InstallContext(
@@ -192,6 +201,18 @@ class InstallSagaRunner:
         remaining_failed = any(item.status is StepStatus.FAILED for item in saga.steps)
         saga.status = SagaStatus.PARTIAL if remaining_failed else SagaStatus.RUNNING
         return self.store.save(saga)
+
+
+def _assert_same_install_target(
+    saga: InstallSaga, package: BundlePackage, digest: str
+) -> None:
+    expected = (saga.rollback_evidence or {}).get("target_bundle_sha256")
+    if saga.expert_id != package.bundle.expert_id:
+        raise SagaError("idempotency key already used for a different expert")
+    if saga.expert_version != package.bundle.expert_version:
+        raise SagaError("idempotency key already used for a different expert version")
+    if expected is not None and expected != digest:
+        raise SagaError("bundle hash does not match the saga target")
 
 
 def _snapshot_payload(runtime: InMemoryExpertRuntime, expert_id: str) -> dict | None:

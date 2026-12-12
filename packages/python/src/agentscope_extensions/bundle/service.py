@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from agentscope_extensions.bundle.archive import export_archive, import_archive
+from agentscope_extensions.bundle.archive import export_archive, load_archive
 from agentscope_extensions.bundle.files import file_entry_for
 from agentscope_extensions.bundle.models import BundlePackage, FileEntry
 from agentscope_extensions.bundle.parse import bundle_from_dict
+from agentscope_extensions.bundle.schema import validate_schema
 from agentscope_extensions.bundle.secrets import assert_no_secrets
 from agentscope_extensions.bundle.signing import Ed25519Signer, SignatureVerifier
 from agentscope_extensions.bundle.validate import ValidationReport, validate_package
@@ -41,7 +42,7 @@ class BundleService:
         data["files"] = [_file_dict(entry) for entry in entries]
         data.setdefault("created_at", isoformat_utc(self.clock()))
         bundle = bundle_from_dict(data)
-        return BundlePackage(bundle=bundle, files=dict(files))
+        return BundlePackage(bundle=bundle, files=dict(files), source_manifest=data)
 
     def validate(
         self,
@@ -59,11 +60,16 @@ class BundleService:
         unsigned = BundlePackage(
             bundle=replace(package.bundle, signature=None),
             files=package.files,
+            source_manifest=package.source_manifest,
         )
         self.validate(unsigned, require_signature=False)
         signed = signer.sign_bundle(unsigned.bundle)
         self.verifier.register_signer(signer)
-        result = BundlePackage(bundle=signed, files=package.files)
+        result = BundlePackage(
+            bundle=signed,
+            files=package.files,
+            source_manifest=package.source_manifest,
+        )
         self.validate(result, require_signature=True)
         return result
 
@@ -77,7 +83,14 @@ class BundleService:
     def import_archive(
         self, data: bytes, *, require_signature: bool = True
     ) -> BundlePackage:
-        package = import_archive(data)
+        loaded, files = load_archive(data)
+        assert_no_secrets(loaded, files)
+        validate_schema(loaded)
+        package = BundlePackage(
+            bundle=bundle_from_dict(loaded),
+            files=files,
+            source_manifest=loaded,
+        )
         self.validate(package, require_signature=require_signature)
         return package
 

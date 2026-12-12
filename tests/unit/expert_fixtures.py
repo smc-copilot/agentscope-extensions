@@ -179,8 +179,9 @@ def populated_catalog(*, runtime: str = "2.0.13") -> InMemoryResourceCatalog:
         ResourceRecord(
             kind=ResourceKind.AGENTSCOPE,
             resource_id="core",
-            version="==2.0.13",
+            version="2.0.13",
             availability=ResourceAvailability.AVAILABLE,
+            source="agentscope",
         ),
     ]
     for record in records:

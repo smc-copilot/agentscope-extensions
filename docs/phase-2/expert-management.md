@@ -27,6 +27,11 @@ mgmt = create_expert_management()  # empty catalog; tests populate one
 In-memory backends are the default. PostgreSQL and object storage are
 not implemented.
 
+Published and deprecated versions are immutable: they cannot be
+re-signed or re-evaluated. Evaluation evidence is bound to the
+`ExpertVersion` record and evidence store using the bundle hash that
+was actually evaluated; the signed payload is not rewritten.
+
 ## Not verified here
 
 - Live DeepEval or Promptfoo process execution

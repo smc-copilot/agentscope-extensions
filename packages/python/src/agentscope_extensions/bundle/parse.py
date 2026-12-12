@@ -27,6 +27,18 @@ def _req(data: dict[str, Any], key: str) -> Any:
     return data[key]
 
 
+def _as_bool(value: Any, *, field: str) -> bool:
+    if value is True or value is False:
+        return value
+    raise ValueError(f"{field} must be a boolean, got {value!r}")
+
+
+def _required(item: dict[str, Any], default: bool = True) -> bool:
+    if "required" not in item:
+        return default
+    return _as_bool(item["required"], field="required")
+
+
 def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
     sandbox_raw = data.get("sandbox")
     evaluation_raw = data.get("evaluation")
@@ -63,7 +75,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
                 source=str(item["source"]),
                 mount_mode=str(item.get("mount_mode") or "readonly"),
                 compatibility=item.get("compatibility"),
-                required=bool(item.get("required", True)),
+                required=_required(item),
             )
             for item in data.get("skills") or []
         ),
@@ -74,7 +86,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
                 transport=str(item["transport"]),
                 endpoint_ref=str(item["endpoint_ref"]),
                 tool_allowlist=tuple(item.get("tool_allowlist") or ()),
-                required=bool(item.get("required", True)),
+                required=_required(item),
             )
             for item in data.get("mcp") or []
         ),
@@ -82,7 +94,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
             KnowledgeRef(
                 partition_id=str(item["partition_id"]),
                 rule_version=str(item["rule_version"]),
-                required=bool(item.get("required", True)),
+                required=_required(item),
             )
             for item in data.get("knowledge") or []
         ),
@@ -90,7 +102,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
             SubExpertRef(
                 expert_id=str(item["expert_id"]),
                 version=str(item["version"]),
-                required=bool(item.get("required", True)),
+                required=_required(item),
             )
             for item in data.get("sub_experts") or []
         ),
@@ -100,7 +112,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
                 version=str(item["version"]),
                 sha256=str(item["sha256"]),
                 path=str(item["path"]),
-                required=bool(item.get("required", True)),
+                required=_required(item),
             )
             for item in data.get("sops") or []
         ),
@@ -110,14 +122,14 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
             else SandboxRef(
                 image=str(sandbox_raw["image"]),
                 digest=str(sandbox_raw["digest"]),
-                required=bool(sandbox_raw.get("required", True)),
+                required=_required(sandbox_raw),
             )
         ),
         model_routes=tuple(
             ModelRouteRef(
                 route_id=str(item["route_id"]),
                 version=str(item["version"]),
-                required=bool(item.get("required", True)),
+                required=_required(item),
             )
             for item in data.get("model_routes") or []
         ),

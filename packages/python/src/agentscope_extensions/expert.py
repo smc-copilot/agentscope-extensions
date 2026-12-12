@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from agentscope_extensions.bundle.canonical import sha256_canonical
-from agentscope_extensions.bundle.models import BundlePackage, EvaluationRef
 from agentscope_extensions.bundle.service import BundleService
 from agentscope_extensions.bundle.signing import Ed25519Signer, SignatureVerifier
 from agentscope_extensions.clock import Clock, IdFactory, new_id, utcnow
@@ -19,6 +18,7 @@ from agentscope_extensions.evaluation.models import (
     EvaluationRequest,
 )
 from agentscope_extensions.evaluation.store import InMemoryEvaluationStore
+from agentscope_extensions.exceptions import EvaluationGateError, ReleaseStateError
 from agentscope_extensions.release.audit import InMemoryAuditLog
 from agentscope_extensions.release.catalog import (
     InMemoryResourceCatalog,
@@ -27,10 +27,17 @@ from agentscope_extensions.release.catalog import (
 from agentscope_extensions.release.dependencies import lock_dependencies
 from agentscope_extensions.release.handlers import InstallHandler
 from agentscope_extensions.release.manager import ReleaseManager
-from agentscope_extensions.release.models import ExpertVersion, InstallSaga, VersionDiff
+from agentscope_extensions.release.models import (
+    ExpertVersion,
+    InstallSaga,
+    VersionDiff,
+    VersionStatus,
+)
 from agentscope_extensions.release.runtime import InMemoryExpertRuntime
 from agentscope_extensions.release.saga import InstallSagaRunner, SagaStore
 from agentscope_extensions.release.store import InMemoryReleaseStore
+
+FROZEN_STATUSES = frozenset({VersionStatus.PUBLISHED, VersionStatus.DEPRECATED})
 
 PRODUCTION_RUNTIME = "2.0.13"
 
@@ -56,9 +63,13 @@ class ExpertManagement:
         return self.releases.create_draft(package, actor)
 
     def sign(self, expert_id: str, expert_version: str, actor: str) -> ExpertVersion:
+        record = self.releases.store.get(expert_id, expert_version)
+        if record.status is not VersionStatus.DRAFT:
+            raise ReleaseStateError(
+                f"cannot sign from {record.status.value}; only drafts can be signed"
+            )
         package = self.releases.store.package(expert_id, expert_version)
         signed = self.bundles.sign(package, self.signer)
-        record = self.releases.store.get(expert_id, expert_version)
         updated = replace(
             record, bundle_sha256=sha256_canonical(signed.bundle.unsigned_dict())
         )
@@ -112,49 +123,49 @@ class ExpertManagement:
         tool: str = "local",
         langfuse_trace_id: str | None = None,
     ) -> EvaluationEvidence:
-        package = self.releases.store.package(expert_id, expert_version)
         record = self.releases.store.get(expert_id, expert_version)
+        if record.status in FROZEN_STATUSES:
+            raise ReleaseStateError("cannot evaluate a published or deprecated version")
+        package = self.releases.store.package(expert_id, expert_version)
+        digest = sha256_canonical(package.bundle.unsigned_dict())
+        if digest != record.bundle_sha256:
+            raise EvaluationGateError(
+                "stored bundle hash does not match the package being evaluated"
+            )
         adapter = self.adapters.get(tool)
         if adapter is None:
-            from agentscope_extensions.exceptions import EvaluationGateError
-
             raise EvaluationGateError(f"unknown evaluation tool {tool}")
         request = EvaluationRequest(
             expert_id=expert_id,
             expert_version=expert_version,
-            bundle_sha256=record.bundle_sha256,
+            bundle_sha256=digest,
             dataset_version=dataset_version,
             tool=tool,
             langfuse_trace_id=langfuse_trace_id,
         )
         evidence = adapter.run(request)
+        if evidence.bundle_sha256 != digest:
+            raise EvaluationGateError(
+                "evaluation evidence bundle hash does not match the evaluated version"
+            )
         stored = self.releases.gate.attach(evidence)
-        signed_bundle = replace(
-            package.bundle,
-            evaluation=EvaluationRef(
-                evidence_id=stored.evidence_id,
-                report_sha256=stored.report_sha256,
-                dataset_version=stored.dataset_version,
-                gate_status="passed" if stored.passed else "failed",
-            ),
-        )
-        # Re-sign after binding evidence so the published artifact matches the gate.
-        package = self.bundles.sign(
-            BundlePackage(
-                bundle=replace(signed_bundle, signature=None), files=package.files
-            ),
-            self.signer,
-        )
-        updated = replace(
-            record,
-            bundle_sha256=sha256_canonical(package.bundle.unsigned_dict()),
-            evaluation_evidence_id=stored.evidence_id,
-        )
-        # Rebind evidence to the signed artifact hash.
-        rebound = replace(stored, bundle_sha256=updated.bundle_sha256)
-        self.evaluations.put(rebound)
+        updated = replace(record, evaluation_evidence_id=stored.evidence_id)
         self.releases.store.put(updated, package)
-        return rebound
+        self.audit.record(
+            expert_id=expert_id,
+            expert_version=expert_version,
+            actor="evaluation",
+            action="evaluate",
+            from_status=record.status,
+            to_status=record.status,
+            details={
+                "evidence_id": stored.evidence_id,
+                "bundle_sha256": stored.bundle_sha256,
+                "passed": stored.passed,
+                "tool": tool,
+            },
+        )
+        return stored
 
     def publish(
         self,

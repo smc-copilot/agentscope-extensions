@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
+from urllib.parse import parse_qsl, urlparse
 
 from agentscope_extensions.exceptions import SecretDetectedError
 
@@ -27,6 +28,8 @@ FORBIDDEN_VALUE_PATTERN = re.compile(
     r")",
     re.IGNORECASE,
 )
+
+URL_PATTERN = re.compile(r"[a-z][a-z0-9+.-]*://[^\s]+", re.IGNORECASE)
 
 FORBIDDEN_FILENAME_PATTERN = re.compile(
     r"(^|/)("
@@ -63,9 +66,28 @@ class SecretFinding:
     kind: str
 
 
+def _scan_url(value: str, prefix: str, findings: list[SecretFinding]) -> None:
+    for match in URL_PATTERN.finditer(value):
+        candidate = match.group(0).rstrip(".,);]")
+        try:
+            parsed = urlparse(candidate)
+        except ValueError:
+            continue
+        netloc = parsed.netloc
+        userinfo = netloc.rsplit("@", 1)[0] if "@" in netloc else ""
+        if parsed.password or (parsed.username and ":" in userinfo):
+            findings.append(SecretFinding(location=prefix, kind="url_credentials"))
+            return
+        for key, _val in parse_qsl(parsed.query, keep_blank_values=True):
+            if FORBIDDEN_KEY_PATTERN.search(key):
+                findings.append(SecretFinding(location=prefix, kind="url_credentials"))
+                return
+
+
 def _is_sensitive_path(path: str) -> str | None:
     normalized = path.replace("\\", "/")
     lowered = normalized.lower()
+    # URLs are not filesystem paths; credential userinfo is scanned separately.
     if "://" in normalized:
         return None
     posix = PurePosixPath(normalized)
@@ -101,6 +123,7 @@ def _scan_mapping(value: Any, prefix: str, findings: list[SecretFinding]) -> Non
     if isinstance(value, str):
         if FORBIDDEN_VALUE_PATTERN.search(value):
             findings.append(SecretFinding(location=prefix, kind="secret_value"))
+        _scan_url(value, prefix, findings)
         path_kind = (
             _is_sensitive_path(value) if ("/" in value or "\\" in value) else None
         )
@@ -133,6 +156,10 @@ def scan_bundle_payload(
             findings.append(
                 SecretFinding(location=f"files.{path}", kind="secret_value")
             )
+        for line in text.splitlines():
+            stripped = line.strip()
+            if "://" in stripped:
+                _scan_url(stripped, f"files.{path}", findings)
         if path.lower().endswith("memory.md"):
             findings.append(
                 SecretFinding(location=f"files.{path}", kind="personal_memory")

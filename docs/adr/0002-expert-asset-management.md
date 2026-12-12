@@ -40,3 +40,5 @@ Promptfoo, Langfuse, WeKnora) may be unavailable in this environment.
   slice is expert governance only.
 - Replacing in-memory stores with PostgreSQL/object storage is follow-up
   work, not claimed as done.
+- Published bundles are immutable; evaluation evidence is bound via the
+  version record and evidence store, not by rewriting the signed payload.

@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from tests.unit.expert_fixtures import populated_catalog, sample_files, sample_manifest
 
+from agentscope_extensions.bundle.models import BundlePackage
 from agentscope_extensions.evaluation.adapters import LocalEvaluationAdapter
 from agentscope_extensions.exceptions import (
     DependencyError,
     EvaluationGateError,
     ReleaseStateError,
+    SagaError,
     SecretDetectedError,
 )
 from agentscope_extensions.expert import create_expert_management
@@ -98,6 +102,16 @@ def test_secrets_are_rejected() -> None:
     host["description"] = "reads /home/employee/.ssh/id_rsa"
     with pytest.raises(SecretDetectedError):
         service.create_draft(host, sample_files(), "alice")
+    credential_url = sample_manifest()
+    credential_url["description"] = "callback https://user:pass@example.com/hooks"
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(credential_url, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
+    query_url = sample_manifest()
+    query_url["source"]["repository"] = "https://example.com/repo.git?api_key=secret"
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(query_url, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
 
 
 def test_missing_or_revoked_resources_block_release() -> None:
@@ -112,6 +126,20 @@ def test_missing_or_revoked_resources_block_release() -> None:
     signed = _draft_and_sign(service, expert_version="1.0.1")
     catalog.revoke("mcp", "erp-query", "1.0.4")
     with pytest.raises(ReleaseStateError, match="revoked mcp"):
+        service.submit_for_approval(signed.expert_id, signed.expert_version, "alice")
+    catalog = populated_catalog()
+    service = create_expert_management(catalog=catalog)
+    signed = _draft_and_sign(service, expert_version="1.0.2")
+    catalog.revoke("agentscope", "core", "2.0.13")
+    with pytest.raises(ReleaseStateError, match="revoked agentscope"):
+        service.submit_for_approval(signed.expert_id, signed.expert_version, "alice")
+    catalog = populated_catalog()
+    skill = catalog.get("skill", "contract-review", "3.1.0")
+    assert skill is not None
+    catalog.add(replace(skill, sha256=None))
+    service = create_expert_management(catalog=catalog)
+    signed = _draft_and_sign(service, expert_version="1.0.3")
+    with pytest.raises(ReleaseStateError, match="catalog sha256 missing"):
         service.submit_for_approval(signed.expert_id, signed.expert_version, "alice")
 
 
@@ -218,6 +246,8 @@ def test_evaluation_evidence_is_bound_to_released_version() -> None:
     v1 = _draft_and_sign(service, expert_version="1.0.0")
     service.submit_for_approval(v1.expert_id, v1.expert_version, "alice")
     service.approve(v1.expert_id, v1.expert_version, "approver")
+    signed_record = service.releases.store.get(v1.expert_id, v1.expert_version)
+    signed_hash = signed_record.bundle_sha256
     evidence = service.evaluate(
         v1.expert_id,
         v1.expert_version,
@@ -230,14 +260,20 @@ def test_evaluation_evidence_is_bound_to_released_version() -> None:
     assert saga.status is SagaStatus.SUCCEEDED
     assert record.status is VersionStatus.PUBLISHED
     assert record.evaluation_evidence_id == evidence.evidence_id
+    assert record.bundle_sha256 == signed_hash
     stored = service.evaluations.get(evidence.evidence_id)
     assert stored is not None
     assert stored.expert_version == "1.0.0"
     assert stored.bundle_sha256 == record.bundle_sha256
+    assert stored.bundle_sha256 == evidence.bundle_sha256
     package = service.releases.store.package(v1.expert_id, v1.expert_version)
-    assert package.bundle.evaluation is not None
-    assert package.bundle.evaluation.evidence_id == evidence.evidence_id
-    assert package.bundle.evaluation.report_sha256 == stored.report_sha256
+    assert package.bundle.evaluation is None
+    with pytest.raises(ReleaseStateError, match="cannot sign"):
+        service.sign(v1.expert_id, v1.expert_version, "alice")
+    with pytest.raises(ReleaseStateError, match="cannot evaluate"):
+        service.evaluate(
+            v1.expert_id, v1.expert_version, dataset_version="legal-eval-2026.11"
+        )
 
     v2 = _draft_and_sign(service, expert_version="1.0.1")
     service.submit_for_approval(v2.expert_id, v2.expert_version, "alice")
@@ -282,6 +318,19 @@ def test_idempotent_publish_key() -> None:
     assert first.status is VersionStatus.PUBLISHED
     assert second.status is VersionStatus.PUBLISHED
     assert saga1.saga_id == saga2.saga_id
+    other = _draft_and_sign(service, expert_version="1.1.0", skill_version="3.2.0")
+    service.submit_for_approval(other.expert_id, other.expert_version, "alice")
+    service.approve(other.expert_id, other.expert_version, "approver")
+    service.evaluate(
+        other.expert_id, other.expert_version, dataset_version="legal-eval-2026.11"
+    )
+    with pytest.raises(SagaError, match="different expert version"):
+        service.publish(
+            other.expert_id,
+            other.expert_version,
+            "alice",
+            idempotency_key="same-key",
+        )
 
 
 def test_import_preflight_rejects_missing_deps() -> None:
@@ -292,3 +341,33 @@ def test_import_preflight_rejects_missing_deps() -> None:
     empty.verifier.register_signer(source.signer)
     with pytest.raises(DependencyError, match="import preflight"):
         empty.import_bundle(archive, "carol")
+
+
+def test_failed_install_retry_rejects_bundle_hash_change() -> None:
+    handlers = default_handlers()
+    handlers["stage_sandbox"] = MemoryInstallHandler(
+        name="stage_sandbox", fail_times=99
+    )
+    service = _ready_service(handlers=handlers)
+    signed = _draft_and_sign(service, expert_version="3.0.0")
+    service.submit_for_approval(signed.expert_id, signed.expert_version, "alice")
+    service.approve(signed.expert_id, signed.expert_version, "approver")
+    service.evaluate(
+        signed.expert_id, signed.expert_version, dataset_version="legal-eval-2026.11"
+    )
+    record, saga = service.publish(
+        signed.expert_id,
+        signed.expert_version,
+        "alice",
+        idempotency_key="retry-hash",
+    )
+    assert saga.status is SagaStatus.PARTIAL
+    package = service.releases.store.package(signed.expert_id, signed.expert_version)
+    mutated = BundlePackage(
+        bundle=replace(package.bundle, description="changed after saga start"),
+        files=package.files,
+        source_manifest=package.source_manifest,
+    )
+    service.releases.store.put(record, mutated)
+    with pytest.raises(SagaError, match="bundle hash"):
+        service.retry_install(signed.expert_id, signed.expert_version, "alice")
