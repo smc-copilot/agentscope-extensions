@@ -6,6 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/)
 (PEP 440 compatible).
 
+## [0.5.0] - 2026-12-12
+
+### Added
+
+- Phase 2 authorization: grants, revoke barriers, subscription requests and
+  approvals, catalog and `authz` decision routes.
+- Auth epoch (`auth_subject_version` / `auth_expert_version`) with optional
+  Redis mirror for multi-instance coherence.
+- Session and workspace bindings with continuous authorization checks.
+- SQLite schema **v4** authz tables (`authz/schema.sql`); enterprise PostgreSQL
+  DDL (`storage/postgresql_schema.sql`).
+- OpenAPI `authorization-api-v1.yaml`; Expert Console catalog, subscriptions,
+  and authorizations pages.
+- Isolated Phase 2 remote harness (`scripts/phase02_remote_*.py`,
+  `tests/integration/phase02/`).
+
+### Changed
+
+- Package version 0.5.0; formal acceptance gated on G-02-01 through G-02-06
+  (see `deliverables/phase-02/`).
+
+### Notes
+
+- Revoke SLA (100 rounds) passed on synthetic principals at 192.168.99.69
+  isolated stack; PER_SESSION `runsc` isolation remains BLOCKED.
+- WP-02-H Hindsight deferred.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added
