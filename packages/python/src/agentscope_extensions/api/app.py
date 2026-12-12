@@ -13,9 +13,9 @@ from agentscope_extensions.adapters.agentscope.client import AgentScopeClient
 from agentscope_extensions.api.routes_auth import router as auth_router
 from agentscope_extensions.api.routes_experts import router as experts_router
 from agentscope_extensions.api.routes_taxonomies import router as taxonomies_router
-from agentscope_extensions.auth.verifiers import JwtVerifier, build_verifier
+from agentscope_extensions.auth.verifiers import MockJwtVerifier, build_verifier
 from agentscope_extensions.config import Settings, get_settings
-from agentscope_extensions.experts.db import connect, migrate
+from agentscope_extensions.experts.db import ConnectionGuard, connect, migrate
 from agentscope_extensions.experts.service import ExpertService
 from agentscope_extensions.experts.store import ExpertStore
 
@@ -23,7 +23,7 @@ from agentscope_extensions.experts.store import ExpertStore
 def create_app(
     settings: Settings | None = None,
     *,
-    jwt_verifier: JwtVerifier | None = None,
+    jwt_verifier: MockJwtVerifier | None = None,
     agentscope_client: AgentScopeClient | None = None,
     sqlite_path: Path | None = None,
 ) -> FastAPI:
@@ -31,7 +31,8 @@ def create_app(
     db_path = sqlite_path or settings.sqlite_path
     conn = connect(db_path)
     migrate(conn)
-    store = ExpertStore(conn)
+    guard = ConnectionGuard(conn)
+    store = ExpertStore(guard)
     as_client = agentscope_client or AgentScopeClient(
         settings.agentscope_base_url,
         timeout=settings.agentscope_timeout_seconds,
@@ -48,7 +49,7 @@ def create_app(
 
     app = FastAPI(
         title="AgentScope Extensions Expert API",
-        version="0.3.0",
+        version="0.3.1",
         description="Phase 1 expert management API",
         lifespan=lifespan,
     )
@@ -62,6 +63,7 @@ def create_app(
 
     app.state.settings = settings
     app.state.db = conn
+    app.state.db_guard = guard
     app.state.jwt_verifier = verifier
     app.state.agentscope_client = as_client
     app.state.expert_service = ExpertService(store, as_client, settings)

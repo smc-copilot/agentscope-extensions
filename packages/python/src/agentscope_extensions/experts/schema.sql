@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS experts (
     category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
     folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS expert_tags (
@@ -48,3 +49,4 @@ CREATE TABLE IF NOT EXISTS expert_tags (
 CREATE INDEX IF NOT EXISTS idx_experts_name ON experts(name);
 CREATE INDEX IF NOT EXISTS idx_experts_owner ON experts(owner_id);
 CREATE INDEX IF NOT EXISTS idx_experts_status ON experts(status);
+CREATE INDEX IF NOT EXISTS idx_experts_deleted ON experts(deleted_at);

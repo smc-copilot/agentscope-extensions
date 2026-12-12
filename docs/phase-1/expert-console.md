@@ -1,38 +1,73 @@
 # Phase 1: Expert Console
 
 - Status: implemented on `feature/phase-1-expert-console`
+- Product goal: **enterprise Expert management**, not an identity product
 - Baseline: product stage baseline V1.2 §7 + Phase 0 `phase-01-input-baseline.md`
-- Auth default: `ASEXT_AUTH_MODE=mock` (switch to `casdoor` when JWKS is ready)
+
+## Identity boundary (corrected)
+
+| Layer | Responsibility | Owner |
+| --- | --- | --- |
+| User authentication | Casdoor login, JWT authenticity, principal parse | **AgentScope native identity** |
+| Expert management | CRUD, taxonomy, Agent binding | **agentscope-extensions** |
+| Expert authz | create/update/archive permission from trusted principal | Extension consumes verified context |
+
+Extension **does not** re-implement Casdoor OIDC callbacks, JWKS validators, or
+login pages. See [`identity-boundary.md`](./identity-boundary.md).
+
+Auth modes in this repo:
+
+| `ASEXT_AUTH_MODE` | Meaning |
+| --- | --- |
+| `mock` | Local/unit tests: HS256 Bearer minted by Extension |
+| `forwarded` | Production path: AgentScope forwards `X-AS-*` + proof secret |
 
 ## Components
 
 | Piece | Location |
 | --- | --- |
-| Expert API | `packages/python` — FastAPI app `agentscope_extensions.api.app:create_app` |
+| Expert API | `packages/python` — FastAPI `agentscope_extensions.api.app:create_app` |
 | Console | `packages/console` — Vite + React |
 | OpenAPI | `packages/contracts/openapi/expert-api-v1.yaml` |
 | SQLite schema | `packages/python/src/agentscope_extensions/experts/schema.sql` |
 
-## Run API (Mock JWT)
+## Run API (mock)
 
 ```bash
 pip install -e ".[dev]"
 set ASEXT_AUTH_MODE=mock
-set ASEXT_CASDOOR_ISSUER=https://casdoor.test
-set ASEXT_CASDOOR_AUDIENCE=agentscope-extensions
 set ASEXT_AGENTSCOPE_BASE_URL=http://127.0.0.1:3000
+set ASEXT_NATIVE_UI_BASE_URL=http://127.0.0.1:3000
+set ASEXT_NATIVE_UI_AGENT_PATH_TEMPLATE=/chat/{agent_id}
 agentscope-extensions-api
 ```
 
-Issue a mock token in Python:
+Issue a mock token:
 
 ```python
 from agentscope_extensions.auth import MockJwtVerifier, Role
 from agentscope_extensions.config import get_settings
 s = get_settings()
-v = MockJwtVerifier(s.mock_jwt_secret, s.casdoor_issuer, s.casdoor_audience)
+v = MockJwtVerifier(s.mock_jwt_secret, s.mock_token_issuer, s.mock_token_audience)
 print(v.issue(subject="dev1", roles=[Role.EXPERT_DEVELOPER], name="Dev"))
 ```
+
+Or `POST /api/v1/auth/mock-token` when `ASEXT_AUTH_MODE=mock`.
+
+## Run API (forwarded — integration with AgentScope)
+
+```bash
+set ASEXT_AUTH_MODE=forwarded
+set ASEXT_IDENTITY_FORWARD_SECRET=<shared-with-agentscope-gateway>
+```
+
+Required headers from AgentScope / gateway:
+
+- `X-AS-Identity-Proof`
+- `X-AS-User-Subject`
+- optional `X-AS-User-Roles`, `X-AS-User-Name`
+
+Client-supplied `X-User-ID` is never authentication and must not override subject.
 
 ## Run Console
 
@@ -42,28 +77,21 @@ npm install
 npm run dev
 ```
 
-Paste the mock JWT on the login page. Dev server proxies `/api` to `:8080`.
+Paste the mock JWT on the login page (dev). Dev server proxies `/api` to `:8080`.
 
-## Casdoor mode
+## Native debug jump (S1-07)
 
-Set:
-
-- `ASEXT_AUTH_MODE=casdoor`
-- `ASEXT_CASDOOR_ISSUER`
-- `ASEXT_CASDOOR_AUDIENCE`
-- `ASEXT_CASDOOR_JWKS_URL`
-
-JWT must include `iss`, `aud`, `exp`, `nbf`, `sub`, and `roles` containing
-`platform_admin` and/or `expert_developer`. Client `X-User-ID` cannot override
-`sub`.
-
-## Native Web UI gateway (S1-10)
-
-Extension does not patch AgentScope core. Deploy the native UI behind the same
-Casdoor gateway and deny ordinary employees. Debug jump URL template:
+Default template matches AgentScope web UI v2.0.13: `/chat/{agent_id}`.
 
 - `ASEXT_NATIVE_UI_BASE_URL`
-- `ASEXT_NATIVE_UI_AGENT_PATH_TEMPLATE` (default `/agents/{agent_id}`)
+- `ASEXT_NATIVE_UI_AGENT_PATH_TEMPLATE`
+
+Native Agent config stays in AgentScope; Extension stores Expert metadata + binding.
+
+## Soft delete
+
+`DELETE /api/v1/experts/{id}` archives (`status=archived`, `deleted_at` set).
+List excludes archived unless `include_archived=true`.
 
 ## Acceptance map
 
@@ -72,11 +100,16 @@ Casdoor gateway and deny ordinary employees. Debug jump URL template:
 | S1-01 list | Console list + `GET /api/v1/experts` |
 | S1-02 search | `q` query |
 | S1-03 taxonomy | `/api/v1/taxonomies/*` + Console page |
-| S1-04 create/bind | create modes |
-| S1-05 binding persist | SQLite experts table |
+| S1-04 create/bind | create modes + orphan Agent cleanup on persist failure |
+| S1-05 binding persist | SQLite experts table (transactional) |
 | S1-06 health | detail `binding_healthy` |
-| S1-07 debug jump | `debug_url` |
-| S1-08 native config | adapter creates agent only; no prompt copy back |
-| S1-09 authz | unit tests for 401/403/X-User-ID |
-| S1-10 native UI gate | gateway checklist above |
+| S1-07 debug jump | `debug_url` → `/chat/{agent_id}` |
+| S1-08 native config | adapter creates/binds agent only; no prompt copy back |
+| S1-09 authz | consume trusted principal; 401/403; reject spoofed `X-User-ID` |
+| S1-10 native UI gate | AgentScope gateway / native deployment (not Extension Casdoor) |
 | S1-11 mono-repo | all under `agentscope-extensions` |
+
+## CI
+
+Workflow file: [`ci-workflow.proposed.yml`](./ci-workflow.proposed.yml).
+Apply under `.github/workflows/ci.yml` with an account that has `workflow` OAuth scope.

@@ -58,6 +58,7 @@ class Expert(BaseModel):
     tag_ids: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+    deleted_at: datetime | None = None
 
 
 class ExpertView(Expert):

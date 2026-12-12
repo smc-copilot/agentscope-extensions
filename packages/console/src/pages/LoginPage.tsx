@@ -29,12 +29,13 @@ export function LoginPage() {
     <div className="login-card panel">
       <h1>Expert Console</h1>
       <p className="muted">
-        开发态粘贴 Mock JWT（AUTH_MODE=mock）。生产态改为 Casdoor OIDC 回调后写入
-        Bearer token。
+        本地开发：粘贴 Mock Bearer（`ASEXT_AUTH_MODE=mock`）。生产：由
+        AgentScope 原生身份集成完成 Casdoor 登录后，将已验证身份传递给
+        Extension；本 Console 不实现 Casdoor OIDC / JWKS。
       </p>
       <form className="stack" onSubmit={onSubmit}>
         <label>
-          Bearer JWT
+          Bearer token（开发态）
           <textarea
             rows={6}
             value={raw}

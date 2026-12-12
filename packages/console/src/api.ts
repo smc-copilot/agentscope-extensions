@@ -12,6 +12,7 @@ export type Expert = {
   tag_ids: string[];
   created_at: string;
   updated_at: string;
+  deleted_at?: string | null;
   binding_healthy?: boolean | null;
   debug_url?: string | null;
 };
@@ -50,6 +51,7 @@ export const api = {
       roles: string[];
       display_name: string | null;
       can_manage_experts: boolean;
+      auth_source?: string;
     }>("/api/v1/auth/me", token),
   listExperts: (token: string, q?: string) => {
     const qs = q ? `?q=${encodeURIComponent(q)}` : "";
@@ -73,6 +75,24 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  updateExpert: (
+    token: string,
+    id: string,
+    body: {
+      name?: string;
+      description?: string;
+      status?: string;
+      category_id?: string | null;
+      folder_id?: string | null;
+      tag_ids?: string[];
+    },
+  ) =>
+    request<Expert>(`/api/v1/experts/${id}`, token, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  archiveExpert: (token: string, id: string) =>
+    request<Expert>(`/api/v1/experts/${id}`, token, { method: "DELETE" }),
   listCategories: (token: string) =>
     request<TaxonomyItem[]>("/api/v1/taxonomies/categories", token),
   createCategory: (token: string, name: string) =>

@@ -1,4 +1,7 @@
-"""FastAPI dependencies for authenticated principals."""
+"""FastAPI dependencies: consume trusted principal, enforce Expert roles.
+
+Never treat bare client ``X-User-ID`` as authentication.
+"""
 
 from __future__ import annotations
 
@@ -7,51 +10,102 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from agentscope_extensions.auth.principal import Principal
-from agentscope_extensions.auth.verifiers import JwtVerifier
+from agentscope_extensions.auth.verifiers import MockJwtVerifier, roles_from_raw
+from agentscope_extensions.config import Settings
 
 
-def get_verifier(request: Request) -> JwtVerifier:
-    verifier = getattr(request.app.state, "jwt_verifier", None)
-    if verifier is None:
-        raise RuntimeError("jwt_verifier is not configured on the app")
-    return verifier
+def get_settings(request: Request) -> Settings:
+    settings = getattr(request.app.state, "settings", None)
+    if settings is None:
+        raise RuntimeError("settings not configured")
+    return settings
+
+
+def _reject_spoofed_user_id(principal: Principal, x_user_id: str | None) -> None:
+    if x_user_id is not None and x_user_id != "" and x_user_id != principal.subject:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="X-User-ID must not override verified identity",
+        )
 
 
 async def get_principal(
     request: Request,
-    verifier: Annotated[JwtVerifier, Depends(get_verifier)],
+    settings: Annotated[Settings, Depends(get_settings)],
     authorization: Annotated[str | None, Header()] = None,
     x_user_id: Annotated[str | None, Header(alias="X-User-ID")] = None,
+    x_as_identity_proof: Annotated[
+        str | None,
+        Header(alias="X-AS-Identity-Proof"),
+    ] = None,
+    x_as_user_subject: Annotated[
+        str | None,
+        Header(alias="X-AS-User-Subject"),
+    ] = None,
+    x_as_user_roles: Annotated[
+        str | None,
+        Header(alias="X-AS-User-Roles"),
+    ] = None,
+    x_as_user_name: Annotated[
+        str | None,
+        Header(alias="X-AS-User-Name"),
+    ] = None,
 ) -> Principal:
-    """Resolve the caller from Bearer JWT only.
+    """Resolve principal from AgentScope-forwarded identity or mock Bearer.
 
-    A client-supplied ``X-User-ID`` must never override the verified subject.
-    If present and different from ``sub``, the request is rejected.
+    Production (``forwarded``): AgentScope native identity integration verifies
+    Casdoor JWT, then forwards subject/roles with ``X-AS-Identity-Proof``.
+
+    Tests/dev (``mock``): Bearer token minted by ``MockJwtVerifier``.
     """
+    if settings.auth_mode == "forwarded":
+        if (
+            not x_as_identity_proof
+            or x_as_identity_proof != settings.identity_forward_secret
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="missing or invalid AgentScope identity proof",
+            )
+        if not x_as_user_subject:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="X-AS-User-Subject required",
+            )
+        principal = Principal(
+            subject=x_as_user_subject,
+            roles=roles_from_raw(x_as_user_roles),
+            display_name=x_as_user_name,
+            raw_claims={
+                "source": "agentscope_forwarded",
+                "roles": x_as_user_roles,
+            },
+        )
+        _reject_spoofed_user_id(principal, x_user_id)
+        request.state.principal = principal
+        return principal
+
+    # mock mode
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Bearer token required",
         )
     token = authorization.split(" ", 1)[1].strip()
-    if not token:
+    verifier = getattr(request.app.state, "jwt_verifier", None)
+    if not isinstance(verifier, MockJwtVerifier):
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Bearer token required",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="mock verifier not configured",
         )
     try:
         principal = verifier.verify(token)
-    except Exception as exc:  # noqa: BLE001 — map all JWT failures to 401
+    except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token",
         ) from exc
-
-    if x_user_id is not None and x_user_id != "" and x_user_id != principal.subject:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="X-User-ID must not override verified identity",
-        )
+    _reject_spoofed_user_id(principal, x_user_id)
     request.state.principal = principal
     return principal
 

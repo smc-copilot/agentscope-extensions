@@ -1,24 +1,26 @@
 # AgentScope Extensions
 
 Enterprise extensions for [AgentScope](https://github.com/agentscope-ai/agentscope).
-This is the **only code home** for identity, adapters, Expert Console, and later
-governance features.
+This is the **only code home** for Expert Console, adapters, and later
+governance features. Casdoor login / JWT authenticity stay with **AgentScope
+native identity**; this repo consumes a trusted principal and authorizes Expert ops.
 
 The AgentScope fork (`smc-copilot/agentscope`) stays a clean upstream mirror
 plus minimum core patches. Business code does not go there.
 
 **Status:** Phase 1 Expert management (CRUD API + Console) on this branch.
-Default auth is Mock JWT (`ASEXT_AUTH_MODE=mock`); switch to Casdoor JWKS when
-a tenant is available. Historical P0–P3 adapter source remains unlocated;
-Phase 1 is green-field against the Phase 0 API baseline.
+Default local auth is Mock JWT (`ASEXT_AUTH_MODE=mock`). Production path is
+`ASEXT_AUTH_MODE=forwarded` (AgentScope-forwarded identity). Historical P0–P3
+adapter source remains unlocated; Phase 1 is green-field against the Phase 0 API baseline.
 
 ## Layout
 
 ```text
-packages/python/src/agentscope_extensions/   # Expert API, auth, AgentScope adapter
+packages/python/src/agentscope_extensions/   # Expert API, authz, AgentScope adapter
 packages/console/                            # Expert Console (Vite + React)
 packages/contracts/openapi/                  # Expert API OpenAPI
 docs/phase-1/expert-console.md               # Runbook and acceptance map
+docs/phase-1/identity-boundary.md            # Native vs Extension identity split
 ```
 
 ## AgentScope baseline
@@ -43,7 +45,7 @@ cd packages/console && npm install && npm run dev
 ```
 
 See [`docs/phase-1/expert-console.md`](docs/phase-1/expert-console.md) for Mock
-JWT issuance, Casdoor settings, and native UI gateway requirements.
+token issuance, forwarded-identity headers, and native debug jump settings.
 
 ## Test
 

@@ -28,7 +28,7 @@ def test_create_list_search_expert(
     assert body["agent_id"].startswith("agent_")
     assert body["owner_id"] == "user-admin"
     assert body["binding_healthy"] is True
-    assert body["debug_url"].endswith(f"/ui/agents/{body['agent_id']}")
+    assert body["debug_url"].endswith(f"/chat/{body['agent_id']}")
     assert as_mock.create_calls[0]["user_id"] == "user-admin"
 
     listed = client.get("/api/v1/experts", headers=_auth(admin_token))
@@ -113,6 +113,59 @@ def test_update_and_detail_health(
     )
     assert detail.status_code == 200
     assert detail.json()["binding_healthy"] is True
+
+
+def test_soft_delete_archives_expert(
+    client: TestClient,
+    admin_token: str,
+) -> None:
+    created = client.post(
+        "/api/v1/experts",
+        headers=_auth(admin_token),
+        json={"name": "Gone", "mode": "create_agent"},
+    ).json()
+    expert_id = created["expert_id"]
+    deleted = client.delete(
+        f"/api/v1/experts/{expert_id}",
+        headers=_auth(admin_token),
+    )
+    assert deleted.status_code == 200
+    assert deleted.json()["status"] == "archived"
+    assert deleted.json()["deleted_at"] is not None
+
+    listed = client.get("/api/v1/experts", headers=_auth(admin_token))
+    assert all(item["expert_id"] != expert_id for item in listed.json())
+
+    missing = client.get(
+        f"/api/v1/experts/{expert_id}",
+        headers=_auth(admin_token),
+    )
+    assert missing.status_code == 404
+
+
+def test_orphan_agent_cleaned_when_persist_fails(
+    client: TestClient,
+    admin_token: str,
+    as_mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agentscope_extensions.experts import store as store_mod
+
+    original = store_mod.ExpertStore.create_expert
+
+    def boom(self, expert):  # noqa: ANN001
+        raise RuntimeError("simulated db failure")
+
+    monkeypatch.setattr(store_mod.ExpertStore, "create_expert", boom)
+    response = client.post(
+        "/api/v1/experts",
+        headers=_auth(admin_token),
+        json={"name": "Orphan", "mode": "create_agent"},
+    )
+    assert response.status_code == 500
+    assert as_mock.delete_calls, "expected AgentScope delete_agent cleanup"
+    assert as_mock.agents == {}
+    monkeypatch.setattr(store_mod.ExpertStore, "create_expert", original)
 
 
 def test_taxonomy_crud(client: TestClient, admin_token: str) -> None:

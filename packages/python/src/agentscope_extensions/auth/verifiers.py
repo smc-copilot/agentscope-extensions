@@ -1,39 +1,49 @@
-"""JWT verifiers: Mock (HS256) and Casdoor JWKS (RS256)."""
+"""Principal resolution: mock (tests) or AgentScope-forwarded identity.
+
+Casdoor login and JWT authenticity are **not** re-implemented here. Production
+path trusts identity already established by AgentScope native integration and
+forwarded under a shared proof secret.
+"""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from typing import Any
 
-import httpx
 import jwt
-from jwt import PyJWKClient
 
 from agentscope_extensions.auth.principal import Principal, Role
 from agentscope_extensions.config import Settings
 
 
 class JwtVerifier(ABC):
+    """Name kept for test fixtures; production uses forwarded identity."""
+
     @abstractmethod
     def verify(self, token: str) -> Principal:
         raise NotImplementedError
 
 
-def _roles_from_claims(claims: dict[str, Any]) -> list[Role]:
-    raw = claims.get("roles") or claims.get("role") or []
+def roles_from_raw(raw: Any) -> list[Role]:
+    if raw is None:
+        return []
     if isinstance(raw, str):
-        raw = [raw]
+        items = [part.strip() for part in raw.split(",") if part.strip()]
+    elif isinstance(raw, list):
+        items = [str(item) for item in raw]
+    else:
+        items = [str(raw)]
     roles: list[Role] = []
-    for item in raw:
+    for item in items:
         try:
-            roles.append(Role(str(item)))
+            roles.append(Role(item))
         except ValueError:
             continue
     return roles
 
 
 class MockJwtVerifier(JwtVerifier):
-    """HS256 verifier for local/dev/tests. Signs with ``ASEXT_MOCK_JWT_SECRET``."""
+    """HS256 verifier for local/dev/tests only."""
 
     def __init__(self, secret: str, issuer: str, audience: str) -> None:
         self._secret = secret
@@ -51,7 +61,7 @@ class MockJwtVerifier(JwtVerifier):
         )
         return Principal(
             subject=str(claims["sub"]),
-            roles=_roles_from_claims(claims),
+            roles=roles_from_raw(claims.get("roles") or claims.get("role")),
             display_name=claims.get("name"),
             raw_claims=claims,
         )
@@ -81,50 +91,12 @@ class MockJwtVerifier(JwtVerifier):
         return jwt.encode(payload, self._secret, algorithm="HS256")
 
 
-class JwksJwtVerifier(JwtVerifier):
-    """RS256 verifier using a Casdoor (or compatible) JWKS endpoint."""
-
-    def __init__(
-        self,
-        jwks_url: str,
-        issuer: str,
-        audience: str,
-        *,
-        http_client: httpx.Client | None = None,
-    ) -> None:
-        self._jwks_url = jwks_url
-        self._issuer = issuer
-        self._audience = audience
-        self._client = http_client
-        self._jwk_client = PyJWKClient(jwks_url)
-
-    def verify(self, token: str) -> Principal:
-        signing_key = self._jwk_client.get_signing_key_from_jwt(token)
-        claims = jwt.decode(
-            token,
-            signing_key.key,
-            algorithms=["RS256"],
-            audience=self._audience,
-            issuer=self._issuer,
-            options={"require": ["exp", "nbf", "sub", "iss", "aud"]},
-        )
-        return Principal(
-            subject=str(claims["sub"]),
-            roles=_roles_from_claims(claims),
-            display_name=claims.get("name") or claims.get("displayName"),
-            raw_claims=claims,
-        )
-
-
-def build_verifier(settings: Settings) -> JwtVerifier:
+def build_verifier(settings: Settings) -> MockJwtVerifier | None:
+    """Return mock verifier in mock mode; forwarded mode needs no JWT verifier."""
     if settings.auth_mode == "mock":
         return MockJwtVerifier(
             secret=settings.mock_jwt_secret,
-            issuer=settings.casdoor_issuer,
-            audience=settings.casdoor_audience,
+            issuer=settings.mock_token_issuer,
+            audience=settings.mock_token_audience,
         )
-    return JwksJwtVerifier(
-        jwks_url=settings.casdoor_jwks_url,
-        issuer=settings.casdoor_issuer,
-        audience=settings.casdoor_audience,
-    )
+    return None

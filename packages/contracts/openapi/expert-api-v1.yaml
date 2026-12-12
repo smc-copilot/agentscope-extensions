@@ -1,8 +1,16 @@
 openapi: 3.1.0
 info:
   title: AgentScope Extensions Expert API
-  version: 0.3.0
-  description: Phase 1 Expert CRUD and taxonomy API with Casdoor/Mock JWT.
+  version: 0.3.1
+  description: |
+    Phase 1 enterprise Expert management API.
+
+    Identity boundary:
+    - Casdoor login / JWT authenticity belong to AgentScope native identity.
+    - This Extension consumes a trusted principal and authorizes Expert ops.
+    - `auth_mode=mock`: Bearer HS256 for local/tests only.
+    - `auth_mode=forwarded`: AgentScope (or gateway) forwards subject/roles
+      with `X-AS-Identity-Proof` (shared secret). Client `X-User-ID` is never auth.
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -12,35 +20,107 @@ paths:
       responses:
         "200":
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
   /api/v1/auth/me:
     get:
       summary: Current principal
       security:
         - bearerAuth: []
+        - agentscopeForwarded: []
       responses:
         "200":
           description: Principal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrincipalView"
         "401":
-          description: Missing/invalid token
-  /api/v1/experts:
+          description: Missing/invalid identity
+  /api/v1/auth/identity-contract:
     get:
-      summary: List experts
+      summary: Document trusted-identity handshake expected from AgentScope
+      responses:
+        "200":
+          description: Contract
+  /api/v1/auth/mock-token:
+    post:
+      summary: Mint mock Bearer (ASEXT_AUTH_MODE=mock only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MockTokenRequest"
+      responses:
+        "200":
+          description: Token
+        "400":
+          description: Not in mock mode
+  /api/v1/auth/gate-check:
+    get:
+      summary: Expert management role gate
       security:
         - bearerAuth: []
+        - agentscopeForwarded: []
+      responses:
+        "200":
+          description: Allowed
+        "403":
+          description: Missing management role
+  /api/v1/experts:
+    get:
+      summary: List experts (excludes archived by default)
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
       parameters:
         - in: query
           name: q
           schema:
             type: string
+        - in: query
+          name: category_id
+          schema:
+            type: string
+        - in: query
+          name: folder_id
+          schema:
+            type: string
+        - in: query
+          name: tag_id
+          schema:
+            type: string
+        - in: query
+          name: status
+          schema:
+            $ref: "#/components/schemas/ExpertStatus"
+        - in: query
+          name: include_archived
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: Expert list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExpertView"
         "403":
           description: Missing management role
     post:
       summary: Create expert (new agent or bind existing)
       security:
         - bearerAuth: []
+        - agentscopeForwarded: []
       requestBody:
         required: true
         content:
@@ -50,39 +130,69 @@ paths:
       responses:
         "201":
           description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpertView"
+        "400":
+          description: Validation / invisible agent
+        "502":
+          description: AgentScope unavailable
   /api/v1/experts/{expert_id}:
+    parameters:
+      - $ref: "#/components/parameters/ExpertId"
     get:
-      summary: Expert detail with binding health
+      summary: Expert detail with binding health and debug_url
       security:
         - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/ExpertId"
+        - agentscopeForwarded: []
       responses:
         "200":
           description: Expert view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpertView"
+        "404":
+          description: Not found or archived
     patch:
       summary: Update expert metadata
       security:
         - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/ExpertId"
+        - agentscopeForwarded: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateExpertRequest"
       responses:
         "200":
           description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpertView"
     delete:
-      summary: Delete expert binding
+      summary: Soft-delete (archive) expert; sets status=archived and deleted_at
       security:
         - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/ExpertId"
+        - agentscopeForwarded: []
       responses:
-        "204":
-          description: Deleted
+        "200":
+          description: Archived expert view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpertView"
+        "404":
+          description: Not found
   /api/v1/taxonomies/categories:
     get:
       summary: List categories
       security:
         - bearerAuth: []
+        - agentscopeForwarded: []
       responses:
         "200":
           description: Categories
@@ -90,14 +200,33 @@ paths:
       summary: Create category
       security:
         - bearerAuth: []
+        - agentscopeForwarded: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaxonomyCreateRequest"
       responses:
         "201":
           description: Created
+  /api/v1/taxonomies/categories/{id}:
+    delete:
+      summary: Delete category
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - $ref: "#/components/parameters/TaxonomyId"
+      responses:
+        "204":
+          description: Deleted
   /api/v1/taxonomies/folders:
     get:
       summary: List folders
       security:
         - bearerAuth: []
+        - agentscopeForwarded: []
       responses:
         "200":
           description: Folders
@@ -105,14 +234,33 @@ paths:
       summary: Create folder
       security:
         - bearerAuth: []
+        - agentscopeForwarded: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaxonomyCreateRequest"
       responses:
         "201":
           description: Created
+  /api/v1/taxonomies/folders/{id}:
+    delete:
+      summary: Delete folder
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - $ref: "#/components/parameters/TaxonomyId"
+      responses:
+        "204":
+          description: Deleted
   /api/v1/taxonomies/tags:
     get:
       summary: List tags
       security:
         - bearerAuth: []
+        - agentscopeForwarded: []
       responses:
         "200":
           description: Tags
@@ -120,15 +268,41 @@ paths:
       summary: Create tag
       security:
         - bearerAuth: []
+        - agentscopeForwarded: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaxonomyCreateRequest"
       responses:
         "201":
           description: Created
+  /api/v1/taxonomies/tags/{id}:
+    delete:
+      summary: Delete tag
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - $ref: "#/components/parameters/TaxonomyId"
+      responses:
+        "204":
+          description: Deleted
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: Mock HS256 Bearer when ASEXT_AUTH_MODE=mock
+    agentscopeForwarded:
+      type: apiKey
+      in: header
+      name: X-AS-Identity-Proof
+      description: |
+        Shared secret proving the forwarder is AgentScope/gateway.
+        Also send X-AS-User-Subject, optional X-AS-User-Roles / X-AS-User-Name.
   parameters:
     ExpertId:
       name: expert_id
@@ -136,7 +310,44 @@ components:
       required: true
       schema:
         type: string
+    TaxonomyId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
   schemas:
+    ExpertStatus:
+      type: string
+      enum: [draft, active, archived]
+    PrincipalView:
+      type: object
+      properties:
+        subject:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        display_name:
+          type: string
+          nullable: true
+        can_manage_experts:
+          type: boolean
+        auth_source:
+          type: string
+    MockTokenRequest:
+      type: object
+      properties:
+        subject:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        name:
+          type: string
+          nullable: true
     CreateExpertRequest:
       type: object
       required: [name, mode]
@@ -150,6 +361,8 @@ components:
           enum: [create_agent, bind_existing]
         agent_id:
           type: string
+        status:
+          $ref: "#/components/schemas/ExpertStatus"
         category_id:
           type: string
         folder_id:
@@ -158,3 +371,83 @@ components:
           type: array
           items:
             type: string
+        system_prompt:
+          type: string
+    UpdateExpertRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          $ref: "#/components/schemas/ExpertStatus"
+        category_id:
+          type: string
+          nullable: true
+        folder_id:
+          type: string
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: string
+    ExpertView:
+      type: object
+      required:
+        - expert_id
+        - agent_id
+        - name
+        - owner_id
+        - status
+        - created_at
+        - updated_at
+      properties:
+        expert_id:
+          type: string
+        agent_id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        owner_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/ExpertStatus"
+        category_id:
+          type: string
+          nullable: true
+        folder_id:
+          type: string
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+        binding_healthy:
+          type: boolean
+          nullable: true
+        debug_url:
+          type: string
+          nullable: true
+          description: Native UI jump, default /chat/{agent_id}
+    TaxonomyCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        category_id:
+          type: string
+          nullable: true

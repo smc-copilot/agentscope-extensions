@@ -1,7 +1,7 @@
 """Enterprise extensions for AgentScope.
 
-Phase 1 delivers Expert CRUD, Casdoor JWT (mock-switchable), a minimal
-AgentScope HTTP adapter, and the Expert Console package under
+Phase 1 delivers Expert CRUD (consuming AgentScope trusted identity),
+a minimal AgentScope HTTP adapter, and the Expert Console under
 ``packages/console``.
 """
 
@@ -14,7 +14,7 @@ __all__ = [
     "AGENTSCOPE_TRACKING_VERSION",
 ]
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 # Upstream official tag used as the production candidate core.
 AGENTSCOPE_PRODUCTION_CANDIDATE = "2.0.13"

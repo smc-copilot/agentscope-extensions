@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from agentscope_extensions.adapters.agentscope.client import (
     AgentScopeClient,
     AgentScopeError,
@@ -22,6 +24,8 @@ from agentscope_extensions.experts.models import (
     utc_now,
 )
 from agentscope_extensions.experts.store import ExpertStore
+
+logger = logging.getLogger(__name__)
 
 
 class ExpertServiceError(Exception):
@@ -53,7 +57,8 @@ class ExpertService:
                     expert.owner_id,
                     expert.agent_id,
                 )
-            except AgentScopeError:
+            except AgentScopeError as exc:
+                logger.warning("binding health check failed: %s", exc)
                 healthy = False
         return ExpertView(
             **expert.model_dump(),
@@ -70,14 +75,16 @@ class ExpertService:
         folder_id: str | None = None,
         tag_id: str | None = None,
         status: ExpertStatus | None = None,
+        include_archived: bool = False,
     ) -> list[ExpertView]:
-        del principal  # ownership filter deferred to stage 2 RBAC
+        del principal
         experts = self._store.list_experts(
             q=q,
             category_id=category_id,
             folder_id=folder_id,
             tag_id=tag_id,
             status=status,
+            include_archived=include_archived,
         )
         return [self._to_view(e, check_health=False) for e in experts]
 
@@ -93,10 +100,21 @@ class ExpertService:
         principal: Principal,
         body: CreateExpertRequest,
     ) -> ExpertView:
+        created_agent_id: str | None = None
         if body.mode == "bind_existing":
             if not body.agent_id:
                 raise ExpertServiceError("agent_id required when binding existing")
-            if not self._agentscope.agent_visible(principal.subject, body.agent_id):
+            try:
+                visible = self._agentscope.agent_visible(
+                    principal.subject,
+                    body.agent_id,
+                )
+            except AgentScopeError as exc:
+                raise ExpertServiceError(
+                    f"AgentScope unavailable: {exc}",
+                    status_code=502,
+                ) from exc
+            if not visible:
                 raise ExpertServiceError(
                     "agent_id not visible to caller",
                     status_code=400,
@@ -114,6 +132,7 @@ class ExpertService:
                     str(exc),
                     status_code=exc.status_code or 502,
                 ) from exc
+            created_agent_id = agent_id
 
         now = utc_now()
         expert = Expert(
@@ -129,7 +148,29 @@ class ExpertService:
             created_at=now,
             updated_at=now,
         )
-        self._store.create_expert(expert)
+        try:
+            self._store.create_expert(expert)
+        except Exception as exc:
+            if created_agent_id is not None:
+                try:
+                    self._agentscope.delete_agent(
+                        principal.subject,
+                        created_agent_id,
+                    )
+                    logger.info(
+                        "rolled back orphan agent %s after expert save failure",
+                        created_agent_id,
+                    )
+                except AgentScopeError as cleanup_exc:
+                    logger.error(
+                        "failed to cleanup orphan agent %s: %s",
+                        created_agent_id,
+                        cleanup_exc,
+                    )
+            raise ExpertServiceError(
+                f"failed to persist expert: {exc}",
+                status_code=500,
+            ) from exc
         return self._to_view(expert, check_health=True)
 
     def update_expert(
@@ -145,13 +186,25 @@ class ExpertService:
         data = body.model_dump(exclude_unset=True)
         for key, value in data.items():
             setattr(expert, key, value)
-        self._store.update_expert(expert)
+        try:
+            self._store.update_expert(expert)
+        except Exception as exc:
+            raise ExpertServiceError(
+                f"failed to update expert: {exc}",
+                status_code=500,
+            ) from exc
         return self._to_view(expert, check_health=True)
 
-    def delete_expert(self, principal: Principal, expert_id: str) -> None:
+    def archive_expert(self, principal: Principal, expert_id: str) -> ExpertView:
         del principal
-        if not self._store.delete_expert(expert_id):
+        expert = self._store.soft_delete_expert(expert_id)
+        if expert is None:
             raise ExpertServiceError("expert not found", status_code=404)
+        return self._to_view(expert, check_health=False)
+
+    def delete_expert(self, principal: Principal, expert_id: str) -> ExpertView:
+        """Soft-delete (archive) per product blueprint."""
+        return self.archive_expert(principal, expert_id)
 
     # taxonomy
     def create_category(self, body: TaxonomyCreateRequest) -> Category:

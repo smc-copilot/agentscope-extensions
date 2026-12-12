@@ -20,13 +20,14 @@ from agentscope_extensions.config import Settings
 def settings(tmp_path: Path) -> Settings:
     return Settings(
         auth_mode="mock",
-        casdoor_issuer="https://casdoor.test",
-        casdoor_audience="agentscope-extensions",
+        mock_token_issuer="agentscope-extensions-mock",
+        mock_token_audience="agentscope-extensions",
         mock_jwt_secret="phase1-test-secret-32bytes-minimum!!",
+        identity_forward_secret="forward-secret-for-tests",
         agentscope_base_url="http://agentscope.test",
         sqlite_path=tmp_path / "experts.db",
         native_ui_base_url="http://native.test",
-        native_ui_agent_path_template="/ui/agents/{agent_id}",
+        native_ui_agent_path_template="/chat/{agent_id}",
         cors_origins=["http://localhost:5173"],
     )
 
@@ -35,8 +36,8 @@ def settings(tmp_path: Path) -> Settings:
 def mock_verifier(settings: Settings) -> MockJwtVerifier:
     return MockJwtVerifier(
         secret=settings.mock_jwt_secret,
-        issuer=settings.casdoor_issuer,
-        audience=settings.casdoor_audience,
+        issuer=settings.mock_token_issuer,
+        audience=settings.mock_token_audience,
     )
 
 
@@ -71,6 +72,7 @@ class _AgentScopeMock:
     def __init__(self) -> None:
         self.agents: dict[str, dict] = {}
         self.create_calls: list[dict] = []
+        self.delete_calls: list[str] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -91,6 +93,11 @@ class _AgentScopeMock:
                 "data": {"id": agent_id, "name": body.get("name")},
             }
             return httpx.Response(201, json={"agent_id": agent_id})
+        if path.startswith("/agent/") and request.method == "DELETE":
+            agent_id = path.rsplit("/", 1)[-1]
+            self.delete_calls.append(agent_id)
+            self.agents.pop(agent_id, None)
+            return httpx.Response(204)
         return httpx.Response(404, json={"detail": "not found"})
 
 

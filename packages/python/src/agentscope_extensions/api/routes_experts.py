@@ -39,6 +39,7 @@ def list_experts(
     folder_id: Annotated[str | None, Query()] = None,
     tag_id: Annotated[str | None, Query()] = None,
     status: Annotated[ExpertStatus | None, Query()] = None,
+    include_archived: Annotated[bool, Query()] = False,
 ) -> list[ExpertView]:
     return service.list_experts(
         principal,
@@ -47,6 +48,7 @@ def list_experts(
         folder_id=folder_id,
         tag_id=tag_id,
         status=status,
+        include_archived=include_archived,
     )
 
 
@@ -87,13 +89,14 @@ def update_expert(
         raise _map_error(exc) from exc
 
 
-@router.delete("/{expert_id}", status_code=204)
+@router.delete("/{expert_id}", response_model=ExpertView)
 def delete_expert(
     expert_id: str,
     principal: Annotated[Principal, Depends(require_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
-) -> None:
+) -> ExpertView:
+    """Soft-delete: archive expert and set deleted_at (no hard DELETE)."""
     try:
-        service.delete_expert(principal, expert_id)
+        return service.delete_expert(principal, expert_id)
     except ExpertServiceError as exc:
         raise _map_error(exc) from exc
