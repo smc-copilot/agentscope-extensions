@@ -1,0 +1,74 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentscope-extensions"
+version = "0.1.0"
+description = "Enterprise extensions for AgentScope: identity, adapters, assembly, invocation, and governance."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+authors = [{ name = "smc-copilot" }]
+keywords = ["agentscope", "agent", "extensions"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# The init skeleton does not import AgentScope. Runtime code that talks to
+# the core must install the `agentscope` extra, which pins the production
+# candidate: upstream official tag v2.0.13
+# (commit 2a736ad65c8be91f59717bb6093af0d8f7633a98).
+# Fork main at 2.0.14dev is tracking-only and is not a production baseline.
+dependencies = []
+
+[project.optional-dependencies]
+agentscope = [
+    "agentscope==2.0.13",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.8",
+    "pre-commit>=4.0",
+    "build>=1.2",
+]
+
+[project.urls]
+Homepage = "https://github.com/smc-copilot/agentscope-extensions"
+Repository = "https://github.com/smc-copilot/agentscope-extensions"
+Issues = "https://github.com/smc-copilot/agentscope-extensions/issues"
+Changelog = "https://github.com/smc-copilot/agentscope-extensions/blob/main/CHANGELOG.md"
+
+[tool.setuptools]
+package-dir = { "" = "packages/python/src" }
+
+[tool.setuptools.packages.find]
+where = ["packages/python/src"]
+
+[tool.setuptools.package-data]
+agentscope_extensions = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["packages/python/src"]
+addopts = ["-q", "--strict-markers"]
+markers = [
+    "unit: fast tests with no external services",
+    "integration: requires local or external services (not used in the skeleton)",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+src = ["packages/python/src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
