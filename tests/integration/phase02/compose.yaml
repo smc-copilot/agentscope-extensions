@@ -89,6 +89,20 @@ services:
     networks: [asext_p2]
     restart: "no"
 
+  # Optional native AgentScope for RUN-04/05. Enable with profile `native`.
+  # Requires ASEXT_IT_AS_IMAGE and model credentials at runtime (not in git).
+  # Without model credentials, live invocation remains BLOCKED.
+  agentscope-native:
+    profiles: ["native"]
+    image: ${ASEXT_IT_AS_IMAGE:-agentscope:2.0.13}
+    networks: [asext_p2]
+    restart: "no"
+    environment:
+      # Inject secrets via host env at run time — never commit.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "19080:80"
+
 networks:
   asext_p2:
     driver: bridge
