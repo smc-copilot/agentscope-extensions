@@ -12,7 +12,7 @@ from typing import Any
 
 import jwt
 
-from agentscope_extensions.auth.principal import Principal, Role
+from agentscope_extensions.auth.principal import ActorContext, Principal, Role
 from agentscope_extensions.config import Settings
 
 
@@ -59,10 +59,19 @@ class MockJwtVerifier(JwtVerifier):
             issuer=self._issuer,
             options={"require": ["exp", "iat", "sub", "iss", "aud"]},
         )
+        raw_ctx = claims.get("actor_context")
+        try:
+            actor_context = (
+                ActorContext(str(raw_ctx)) if raw_ctx else ActorContext.UNKNOWN
+            )
+        except ValueError:
+            actor_context = ActorContext.UNKNOWN
         return Principal(
             subject=str(claims["sub"]),
             roles=roles_from_raw(claims.get("roles") or claims.get("role")),
             display_name=claims.get("name"),
+            dept_id=claims.get("dept_id"),
+            actor_context=actor_context,
             raw_claims=claims,
         )
 
@@ -73,10 +82,15 @@ class MockJwtVerifier(JwtVerifier):
         roles: list[Role],
         expires_seconds: int = 3600,
         name: str | None = None,
+        dept_id: str | None = None,
+        actor_context: ActorContext | None = None,
     ) -> str:
         import time
 
         now = int(time.time())
+        if actor_context is None:
+            probe = Principal(subject=subject, roles=roles)
+            actor_context = probe.default_actor_context_from_roles()
         payload: dict[str, Any] = {
             "sub": subject,
             "iss": self._issuer,
@@ -85,9 +99,12 @@ class MockJwtVerifier(JwtVerifier):
             "nbf": now,
             "exp": now + expires_seconds,
             "roles": [r.value for r in roles],
+            "actor_context": actor_context.value,
         }
         if name:
             payload["name"] = name
+        if dept_id:
+            payload["dept_id"] = dept_id
         return jwt.encode(payload, self._secret, algorithm="HS256")
 
 

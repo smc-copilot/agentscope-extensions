@@ -11,13 +11,20 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from agentscope_extensions.adapters.agentscope.client import AgentScopeClient
 from agentscope_extensions.api.routes_auth import router as auth_router
+from agentscope_extensions.api.routes_authz import router as authz_router
 from agentscope_extensions.api.routes_experts import router as experts_router
+from agentscope_extensions.api.routes_sessions import router as sessions_router
 from agentscope_extensions.api.routes_taxonomies import router as taxonomies_router
 from agentscope_extensions.auth.verifiers import MockJwtVerifier, build_verifier
+from agentscope_extensions.authz.decision import AuthzDecisionService
+from agentscope_extensions.authz.epoch import AuthEpochService
+from agentscope_extensions.authz.service import AuthzService
+from agentscope_extensions.authz.store import AuthzStore
 from agentscope_extensions.config import Settings, get_settings
 from agentscope_extensions.experts.db import ConnectionGuard, connect, migrate
 from agentscope_extensions.experts.service import ExpertService
 from agentscope_extensions.experts.store import ExpertStore
+from agentscope_extensions.sessions.binding import SessionBindingService
 
 
 def _build_agentscope_client(settings: Settings) -> AgentScopeClient:
@@ -49,6 +56,22 @@ def create_app(
     migrate(conn)
     guard = ConnectionGuard(conn)
     store = ExpertStore(guard)
+    authz_store = AuthzStore(guard)
+    authz_service = AuthzService(authz_store, AuthzDecisionService(authz_store))
+    redis_client = None
+    if settings.redis_url:
+        try:
+            import redis
+
+            redis_client = redis.from_url(settings.redis_url)
+        except Exception:
+            redis_client = None
+    epoch_service = AuthEpochService(authz_store, redis_client)
+    session_binding_service = SessionBindingService(
+        authz_store,
+        authz_service,
+        epoch_service,
+    )
     as_client = agentscope_client or _build_agentscope_client(settings)
     verifier = jwt_verifier or build_verifier(settings)
     owns_client = agentscope_client is None
@@ -62,7 +85,7 @@ def create_app(
 
     app = FastAPI(
         title="AgentScope Extensions Expert API",
-        version="0.4.0",
+        version="0.5.0",
         description=(
             "Phase 1 expert management API. "
             "Create retries are not idempotent; check the list and orphan_agents "
@@ -83,9 +106,21 @@ def create_app(
     app.state.db_guard = guard
     app.state.jwt_verifier = verifier
     app.state.agentscope_client = as_client
-    app.state.expert_service = ExpertService(store, as_client, settings)
+    app.state.expert_store = store
+    app.state.expert_service = ExpertService(
+        store,
+        as_client,
+        settings,
+        authz_service=authz_service,
+    )
+    app.state.authz_store = authz_store
+    app.state.authz_service = authz_service
+    app.state.auth_epoch_service = epoch_service
+    app.state.session_binding_service = session_binding_service
 
     app.include_router(auth_router)
+    app.include_router(authz_router)
+    app.include_router(sessions_router)
     app.include_router(experts_router)
     app.include_router(taxonomies_router)
 

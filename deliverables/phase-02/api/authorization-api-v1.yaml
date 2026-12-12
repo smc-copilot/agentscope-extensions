@@ -1,0 +1,166 @@
+openapi: 3.1.0
+info:
+  title: AgentScope Extensions Authorization API
+  version: 1.0.0
+  description: Phase 2 authorization, subscriptions, sessions, and catalog.
+paths:
+  /api/v1/experts/catalog:
+    get:
+      summary: Employee-visible expert catalog with requestable/callable flags
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Catalog entries
+  /api/v1/experts/{expert_id}/grants:
+    get:
+      summary: List grants for an expert
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Grant list }
+    post:
+      summary: Create grant on expert
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201": { description: Created }
+  /api/v1/grants/{grant_id}:
+    delete:
+      summary: Revoke grant
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: grant_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Revoked }
+  /api/v1/subscription-requests:
+    get:
+      summary: List subscription requests
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: List }
+    post:
+      summary: Create subscription request
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: Created }
+  /api/v1/subscription-requests/{request_id}/cancel:
+    post:
+      summary: Cancel pending subscription request
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Cancelled }
+  /api/v1/subscription-requests/{request_id}/approve:
+    post:
+      summary: Approve subscription request
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Approved }
+  /api/v1/subscription-requests/{request_id}/reject:
+    post:
+      summary: Reject subscription request
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Rejected }
+  /api/v1/authz/experts/{expert_id}:
+    get:
+      summary: Discover and invoke decision summary for current principal
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Summary }
+  /api/v1/authz/check:
+    post:
+      summary: Check permission for expert
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Decision }
+  /api/v1/sessions/bindings:
+    post:
+      summary: Create session and workspace binding
+      tags: [sessions]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: Binding created }
+  /api/v1/sessions/{session_id}/authorize:
+    post:
+      summary: Authorize session continuation
+      tags: [sessions]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Authorized }
+  /api/v1/sessions/{session_id}/revoke:
+    post:
+      summary: Revoke session binding
+      tags: [sessions]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Revoked }
+  /api/v1/workspaces/{workspace_id}/binding:
+    get:
+      summary: Get workspace binding (managers only)
+      tags: [sessions]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: workspace_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Workspace binding }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

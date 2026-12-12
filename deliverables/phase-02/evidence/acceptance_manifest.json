@@ -1,0 +1,42 @@
+{
+  "phase": "02",
+  "prd": "PRD-02_AgentScope_Extension_企业专家授权与会话隔离_V1.1",
+  "baseline": "AgentScope_企业专家管理平台_产品阶段基线_V1.4",
+  "package_version": "0.5.1",
+  "branch": "feature/phase-2-authz-isolation",
+  "base_commit": "a428a44",
+  "verdict": "PASS_WITH_LIMITATIONS",
+  "formal_acceptance": "BLOCKED",
+  "agentscope": {
+    "version": "2.0.13",
+    "public_entry": "https://192.168.99.69:18081"
+  },
+  "tests": {
+    "unit_junit": "evidence/junit-results.xml",
+    "openapi_merge_ops": 34,
+    "console_build": "PASS",
+    "revoke_sla_rounds": 100,
+    "revoke_sla_result": "PASS_engineering_synthetic",
+    "actor_context_split": "PASS"
+  },
+  "harness": {
+    "host": "192.168.99.69",
+    "services": ["postgres", "redis", "api-a", "api-b"],
+    "runsc": "MISSING"
+  },
+  "gates": {
+    "G-02-01": "BLOCKED",
+    "G-02-02": "PARTIAL",
+    "G-02-03": "BLOCKED",
+    "G-02-04": "BLOCKED",
+    "G-02-05": "DOCUMENTED",
+    "G-02-06": "ENG_PASS",
+    "G-02-07": "BLOCKED",
+    "G-02-08": "BLOCKED",
+    "G-02-09": "BLOCKED"
+  },
+  "wp02_h": {
+    "status": "BLOCKED",
+    "baseline_change_request": "baseline-change-request-wp02-h.md"
+  }
+}

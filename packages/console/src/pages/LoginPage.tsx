@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
-import { useAuth } from "../auth";
+import { hasConsoleAccess, useAuth } from "../auth";
 
 export function LoginPage() {
   const { token, me, loginWithToken } = useAuth();
@@ -8,7 +8,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (token && me?.can_manage_experts) {
+  if (token && hasConsoleAccess(me)) {
     return <Navigate to="/" replace />;
   }
 
@@ -29,9 +29,10 @@ export function LoginPage() {
     <div className="login-card panel">
       <h1>Expert Console</h1>
       <p className="muted">
-        本地开发：粘贴 Mock Bearer（`ASEXT_AUTH_MODE=mock`）。生产：由
-        AgentScope 原生身份集成完成 Casdoor 登录后，将已验证身份传递给
-        Extension；本 Console 不实现 Casdoor OIDC / JWKS。
+        管理端身份链路（Admin Actor）。本地开发：粘贴 Mock Bearer（须
+        `actor_context=admin`）。生产：由管理端可信入口完成登录后传递给
+        Extension；不使用外部 Agent 员工 Header，不实现 Casdoor OIDC /
+        JWKS。
       </p>
       <form className="stack" onSubmit={onSubmit}>
         <label>

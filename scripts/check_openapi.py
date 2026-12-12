@@ -13,7 +13,8 @@ from agentscope_extensions.api.app import create_app
 from agentscope_extensions.config import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = ROOT / "packages" / "contracts" / "openapi" / "expert-api-v1.yaml"
+EXPERT_SPEC = ROOT / "packages" / "contracts" / "openapi" / "expert-api-v1.yaml"
+AUTHZ_SPEC = ROOT / "packages" / "contracts" / "openapi" / "authorization-api-v1.yaml"
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options"}
 
@@ -29,6 +30,20 @@ def _ops_from_openapi(doc: dict) -> set[tuple[str, str]]:
     return ops
 
 
+def _load_merged_yaml_ops() -> set[tuple[str, str]]:
+    merged: set[tuple[str, str]] = set()
+    for spec in (EXPERT_SPEC, AUTHZ_SPEC):
+        if not spec.is_file():
+            print(f"MISSING {spec}", file=sys.stderr)
+            raise SystemExit(1)
+        doc = yaml.safe_load(spec.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict) or "openapi" not in doc:
+            print(f"{spec} is not a valid OpenAPI document", file=sys.stderr)
+            raise SystemExit(1)
+        merged |= _ops_from_openapi(doc)
+    return merged
+
+
 def compare(yaml_ops: set[tuple[str, str]], app_ops: set[tuple[str, str]]) -> list[str]:
     errors: list[str] = []
     missing_in_yaml = sorted(app_ops - yaml_ops)
@@ -41,13 +56,7 @@ def compare(yaml_ops: set[tuple[str, str]], app_ops: set[tuple[str, str]]) -> li
 
 
 def main() -> int:
-    if not SPEC.is_file():
-        print(f"MISSING {SPEC}", file=sys.stderr)
-        return 1
-    doc = yaml.safe_load(SPEC.read_text(encoding="utf-8"))
-    if not isinstance(doc, dict) or "openapi" not in doc:
-        print("YAML is not a valid OpenAPI document", file=sys.stderr)
-        return 1
+    yaml_ops = _load_merged_yaml_ops()
 
     tmp = tempfile.mkdtemp()
     settings = Settings(
@@ -63,7 +72,6 @@ def main() -> int:
         app.state.agentscope_client.close()
         app.state.db.close()
 
-    yaml_ops = _ops_from_openapi(doc)
     errors = compare(yaml_ops, app_ops)
     if errors:
         print("OpenAPI route mismatch:", file=sys.stderr)
@@ -72,7 +80,8 @@ def main() -> int:
         return 1
 
     # Schema sanity for Phase 1 closeout fields
-    schemas = (doc.get("components") or {}).get("schemas") or {}
+    expert_doc = yaml.safe_load(EXPERT_SPEC.read_text(encoding="utf-8"))
+    schemas = (expert_doc.get("components") or {}).get("schemas") or {}
     expert = schemas.get("ExpertView") or {}
     props = expert.get("properties") or {}
     if "binding_health" not in props:
@@ -83,7 +92,7 @@ def main() -> int:
         return 1
 
     print(
-        f"OK {SPEC.relative_to(ROOT)}: "
+        f"OK merged OpenAPI ({EXPERT_SPEC.name} + {AUTHZ_SPEC.name}): "
         f"{len(yaml_ops)} operations match FastAPI; schemas checked"
     )
     return 0

@@ -7,7 +7,7 @@ import threading
 from importlib import resources
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -73,12 +73,6 @@ def migrate(conn: sqlite3.Connection) -> None:
         "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1",
     ).fetchone()
     current = int(row["version"]) if row is not None else 0
-    if row is None:
-        conn.execute(
-            "INSERT INTO schema_version(version) VALUES (?)",
-            (SCHEMA_VERSION,),
-        )
-        current = SCHEMA_VERSION
     if current < 2:
         cols = {
             r["name"] for r in conn.execute("PRAGMA table_info(experts)").fetchall()
@@ -98,6 +92,42 @@ def migrate(conn: sqlite3.Connection) -> None:
             (3,),
         )
         current = 3
+    if current < 4:
+        authz_sql = (
+            resources.files("agentscope_extensions.authz")
+            .joinpath("schema.sql")
+            .read_text(encoding="utf-8")
+        )
+        conn.executescript(authz_sql)
+        conn.execute(
+            "INSERT INTO schema_version(version) VALUES (?)",
+            (4,),
+        )
+        current = 4
+    if current < 5:
+        # Fresh v4 installs already have actor_context from schema.sql;
+        # upgrades from older authz tables need the column.
+        audit_cols = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(authorization_audit)").fetchall()
+        }
+        if audit_cols and "actor_context" not in audit_cols:
+            conn.execute(
+                "ALTER TABLE authorization_audit "
+                "ADD COLUMN actor_context TEXT NOT NULL DEFAULT 'unknown'"
+            )
+        if not audit_cols:
+            authz_sql = (
+                resources.files("agentscope_extensions.authz")
+                .joinpath("schema.sql")
+                .read_text(encoding="utf-8")
+            )
+            conn.executescript(authz_sql)
+        conn.execute(
+            "INSERT INTO schema_version(version) VALUES (?)",
+            (5,),
+        )
+        current = 5
     # Fresh installs via schema.sql still need the unique index and orphan table
     # (schema.sql creates the table; unique index is migration-only for upgrades).
     _ensure_orphan_agents(conn)

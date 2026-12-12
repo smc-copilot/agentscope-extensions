@@ -1,0 +1,98 @@
+# Isolated Phase 2 harness — DO NOT attach to production AgentScope volumes.
+# Project name must be unique per run, e.g. asext-p2-<run_id>
+name: asext-phase02-harness
+
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_USER: asext
+      POSTGRES_PASSWORD: asext_phase02_test_only
+      POSTGRES_DB: asext_authz
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U asext -d asext_authz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [asext_p2]
+    restart: "no"
+
+  redis:
+    image: redis:7.4.1-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [asext_p2]
+    restart: "no"
+
+  # Two Extension API instances share SQLite volume for unit-style multi-process
+  # epoch tests when PG driver not wired; prefer DATABASE_URL when available.
+  api-a:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - ../../../:/app
+      - api_data:/data
+    environment:
+      ASEXT_ENV: development
+      ASEXT_AUTH_MODE: mock
+      ASEXT_SQLITE_PATH: /data/experts.db
+      ASEXT_REDIS_URL: redis://redis:6379/0
+      ASEXT_CORS_ORIGINS: '["*"]'
+    command:
+      - bash
+      - -lc
+      - pip install -q -e ".[dev,enterprise]" &&
+        python -m uvicorn agentscope_extensions.api.app:create_app --factory
+        --host 0.0.0.0 --port 8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "18090:8080"
+    networks: [asext_p2]
+    restart: "no"
+
+  api-b:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - ../../../:/app
+      - api_data:/data
+    environment:
+      ASEXT_ENV: development
+      ASEXT_AUTH_MODE: mock
+      ASEXT_SQLITE_PATH: /data/experts.db
+      ASEXT_REDIS_URL: redis://redis:6379/0
+      ASEXT_CORS_ORIGINS: '["*"]'
+    command:
+      - bash
+      - -lc
+      - pip install -q -e ".[dev,enterprise]" &&
+        python -m uvicorn agentscope_extensions.api.app:create_app --factory
+        --host 0.0.0.0 --port 8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "18091:8080"
+    networks: [asext_p2]
+    restart: "no"
+
+networks:
+  asext_p2:
+    driver: bridge
+
+volumes:
+  pgdata:
+  api_data:

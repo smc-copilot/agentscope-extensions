@@ -1,6 +1,8 @@
 """FastAPI dependencies: consume trusted principal, enforce Expert roles.
 
 Never treat bare client ``X-User-ID`` as authentication.
+PRD-02 V1.1: Admin Actor (Console) and Runtime Employee (AgentScope) are
+separate chains — do not mix with one undifferentiated user id.
 """
 
 from __future__ import annotations
@@ -9,7 +11,7 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
 
-from agentscope_extensions.auth.principal import Principal
+from agentscope_extensions.auth.principal import ActorContext, Principal, Role
 from agentscope_extensions.auth.verifiers import MockJwtVerifier, roles_from_raw
 from agentscope_extensions.config import Settings
 
@@ -27,6 +29,33 @@ def _reject_spoofed_user_id(principal: Principal, x_user_id: str | None) -> None
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="X-User-ID must not override verified identity",
         )
+
+
+def _parse_actor_context(raw: str | None) -> ActorContext | None:
+    if raw is None or raw.strip() == "":
+        return None
+    try:
+        return ActorContext(raw.strip().lower())
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="X-AS-Actor-Context must be admin or runtime",
+        ) from exc
+
+
+def _resolve_actor_context(
+    *,
+    explicit: ActorContext | None,
+    principal: Principal,
+    auth_mode: str,
+) -> ActorContext:
+    if explicit is not None and explicit != ActorContext.UNKNOWN:
+        return explicit
+    if auth_mode == "mock":
+        return principal.default_actor_context_from_roles()
+    # Forwarded path defaults to runtime (AgentScope employee). Console must
+    # send X-AS-Actor-Context: admin explicitly.
+    return ActorContext.RUNTIME
 
 
 async def get_principal(
@@ -50,14 +79,25 @@ async def get_principal(
         str | None,
         Header(alias="X-AS-User-Name"),
     ] = None,
+    x_as_user_dept: Annotated[
+        str | None,
+        Header(alias="X-AS-User-Dept"),
+    ] = None,
+    x_as_actor_context: Annotated[
+        str | None,
+        Header(alias="X-AS-Actor-Context"),
+    ] = None,
 ) -> Principal:
     """Resolve principal from AgentScope-forwarded identity or mock Bearer.
 
     Production (``forwarded``): AgentScope native identity integration verifies
     Casdoor JWT, then forwards subject/roles with ``X-AS-Identity-Proof``.
+    Console management entry must set ``X-AS-Actor-Context: admin``.
 
     Tests/dev (``mock``): Bearer token minted by ``MockJwtVerifier``.
     """
+    explicit_ctx = _parse_actor_context(x_as_actor_context)
+
     if settings.auth_mode == "forwarded":
         if (
             not x_as_identity_proof
@@ -76,11 +116,20 @@ async def get_principal(
             subject=x_as_user_subject,
             roles=roles_from_raw(x_as_user_roles),
             display_name=x_as_user_name,
+            dept_id=x_as_user_dept,
+            actor_context=ActorContext.UNKNOWN,
             raw_claims={
                 "source": "agentscope_forwarded",
                 "roles": x_as_user_roles,
+                "dept_id": x_as_user_dept,
             },
         )
+        principal.actor_context = _resolve_actor_context(
+            explicit=explicit_ctx,
+            principal=principal,
+            auth_mode=settings.auth_mode,
+        )
+        principal.raw_claims["actor_context"] = principal.actor_context.value
         _reject_spoofed_user_id(principal, x_user_id)
         request.state.principal = principal
         return principal
@@ -105,6 +154,15 @@ async def get_principal(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token",
         ) from exc
+    if explicit_ctx is not None:
+        principal.actor_context = explicit_ctx
+    elif principal.actor_context == ActorContext.UNKNOWN:
+        principal.actor_context = _resolve_actor_context(
+            explicit=None,
+            principal=principal,
+            auth_mode=settings.auth_mode,
+        )
+    principal.raw_claims["actor_context"] = principal.actor_context.value
     _reject_spoofed_user_id(principal, x_user_id)
     request.state.principal = principal
     return principal
@@ -117,5 +175,69 @@ async def require_manager(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="platform_admin or expert_developer role required",
+        )
+    return principal
+
+
+async def require_admin_actor(
+    principal: Annotated[Principal, Depends(get_principal)],
+) -> Principal:
+    """Console / management-chain only — never external employee Header alone."""
+    if not principal.is_admin_actor():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="admin actor context required (Console management chain)",
+        )
+    if not (
+        principal.can_approve_subscriptions()
+        or principal.can_manage_experts()
+        or principal.can_view_authz_admin()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="management role required for admin actor",
+        )
+    return principal
+
+
+async def require_runtime_employee(
+    principal: Annotated[Principal, Depends(get_principal)],
+) -> Principal:
+    """Runtime employee chain from AgentScope — not Console admin Header reuse."""
+    if not principal.is_runtime_employee():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="runtime employee actor context required",
+        )
+    if not principal.subject:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="runtime employee subject missing",
+        )
+    return principal
+
+
+async def require_approver(
+    principal: Annotated[Principal, Depends(require_admin_actor)],
+) -> Principal:
+    if not principal.can_approve_subscriptions():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="approver role required",
+        )
+    return principal
+
+
+async def require_authz_reader(
+    principal: Annotated[Principal, Depends(get_principal)],
+) -> Principal:
+    if not (
+        principal.can_view_authz_admin()
+        or principal.can_manage_experts()
+        or Role.EMPLOYEE in principal.roles
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="authorized principal required",
         )
     return principal

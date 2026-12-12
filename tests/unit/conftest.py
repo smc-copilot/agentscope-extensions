@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from agentscope_extensions.adapters.agentscope.client import AgentScopeClient
 from agentscope_extensions.api.app import create_app
-from agentscope_extensions.auth.principal import Role
+from agentscope_extensions.auth.principal import ActorContext, Role
 from agentscope_extensions.auth.verifiers import MockJwtVerifier
 from agentscope_extensions.config import Settings
 
@@ -47,6 +47,7 @@ def admin_token(mock_verifier: MockJwtVerifier) -> str:
         subject="user-admin",
         roles=[Role.PLATFORM_ADMIN],
         name="Admin",
+        actor_context=ActorContext.ADMIN,
     )
 
 
@@ -56,6 +57,7 @@ def developer_token(mock_verifier: MockJwtVerifier) -> str:
         subject="user-dev",
         roles=[Role.EXPERT_DEVELOPER],
         name="Dev",
+        actor_context=ActorContext.ADMIN,
     )
 
 
@@ -63,8 +65,21 @@ def developer_token(mock_verifier: MockJwtVerifier) -> str:
 def employee_token(mock_verifier: MockJwtVerifier) -> str:
     return mock_verifier.issue(
         subject="user-employee",
-        roles=[],
+        roles=[Role.EMPLOYEE],
         name="Employee",
+        actor_context=ActorContext.RUNTIME,
+        dept_id="dept-a",
+    )
+
+
+@pytest.fixture
+def approver_token(mock_verifier: MockJwtVerifier) -> str:
+    return mock_verifier.issue(
+        subject="user-approver",
+        roles=[Role.DEPARTMENT_ADMIN],
+        name="Approver",
+        actor_context=ActorContext.ADMIN,
+        dept_id="dept-a",
     )
 
 

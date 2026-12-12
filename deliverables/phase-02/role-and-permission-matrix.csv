@@ -1,0 +1,14 @@
+role,expert_manage,approve_subscriptions,grant_revoke,audit_read,discover_invoke_via_subscription,notes
+platform_admin,yes,global,global,yes,n/a,full governance
+expert_developer,yes_phase1,no,no,no,n/a,no approver rights
+expert_admin,scoped_experts,scoped_experts,scoped,scoped,n/a,
+department_admin,no,dept_and_delegated,dept_scope,dept,n/a,
+expert_owner,own_metadata_suggest,suggest_only,no,own_expert,n/a,no self-approval
+employee,no,self_request_only,no,own_history,via_grant,invoke requires grant
+auditor,no,no,no,yes,no,
+
+permission,subscription_may_grant,description
+expert:discover,yes,catalog visibility
+expert:invoke,yes,protected run
+expert:manage,no,expert metadata
+expert:admin,no,platform grant governance

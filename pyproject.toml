@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentscope-extensions"
-version = "0.4.0"
+version = "0.5.1"
 description = "Enterprise extensions for AgentScope: identity, adapters, assembly, invocation, and governance."
 readme = "README.md"
 license = "Apache-2.0"
@@ -36,6 +36,10 @@ dependencies = [
 agentscope = [
     "agentscope==2.0.13",
 ]
+enterprise = [
+    "psycopg[binary]>=3.2",
+    "redis>=5.0",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.8",
@@ -60,7 +64,12 @@ package-dir = { "" = "packages/python/src" }
 where = ["packages/python/src"]
 
 [tool.setuptools.package-data]
-agentscope_extensions = ["py.typed", "experts/schema.sql"]
+agentscope_extensions = [
+    "py.typed",
+    "experts/schema.sql",
+    "authz/schema.sql",
+    "storage/postgresql_schema.sql",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
