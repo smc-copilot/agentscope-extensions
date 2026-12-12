@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/)
 (PEP 440 compatible).
 
+## [0.7.0] - 2026-12-13
+
+### Added
+
+- Phase 3 PR-B resource assembly: resource plans (draft/validate/activate),
+  session assembly, MCP proxy (`/internal/mcp`), SQLite schema **v7**.
+- `resources` package: `PlanService`, `AssemblyService`, assembly hook for
+  `InvocationService`, admin `/api/v1/experts/{id}/resources` routes.
+- Expert Console **运行资源** page (`/experts/:id/resources`).
+- Unit tests for plans, assembly concurrency, MCP proxy grants; fakes for
+  WeKnora/MCP upstream.
+- `deliverables/phase-03/` documentation pack.
+
+### Changed
+
+- `InvocationService` accepts `READY` and `DEGRADED` assembly; `ASSEMBLY_FAILED`
+  on required resource failure.
+- Package version **0.7.0**.
+
 ## [0.6.0] - 2026-12-13
 
 ### Added

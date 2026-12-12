@@ -276,8 +276,25 @@ class InvocationService:
         record.status = InvocationStatus.ASSEMBLING
         self._store.update(record)
 
-        assembly_state = self._assembly_hook(principal, expert, binding)
-        if assembly_state != "READY":
+        try:
+            assembly_state = self._assembly_hook(principal, expert, binding)
+        except InvocationError as exc:
+            record.status = InvocationStatus.FAILED
+            record.error_code = exc.error_code or "ASSEMBLY_FAILED"
+            record.result_summary = json.dumps({"assembly_error": str(exc)})
+            self._store.update(record)
+            raise
+        if assembly_state == "FAILED":
+            record.status = InvocationStatus.FAILED
+            record.error_code = "ASSEMBLY_FAILED"
+            record.result_summary = json.dumps({"assembly": assembly_state})
+            self._store.update(record)
+            raise InvocationError(
+                "resource assembly failed",
+                status_code=503,
+                error_code="ASSEMBLY_FAILED",
+            )
+        if assembly_state not in ("READY", "DEGRADED"):
             record.status = InvocationStatus.FAILED
             record.error_code = "ASSEMBLY_NOT_READY"
             record.result_summary = json.dumps({"assembly": assembly_state})

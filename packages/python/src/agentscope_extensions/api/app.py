@@ -14,6 +14,7 @@ from agentscope_extensions.api.routes_auth import router as auth_router
 from agentscope_extensions.api.routes_authz import router as authz_router
 from agentscope_extensions.api.routes_experts import router as experts_router
 from agentscope_extensions.api.routes_invocation import router as invocation_router
+from agentscope_extensions.api.routes_resources import router as resources_router
 from agentscope_extensions.api.routes_sessions import router as sessions_router
 from agentscope_extensions.api.routes_taxonomies import router as taxonomies_router
 from agentscope_extensions.auth.verifiers import MockJwtVerifier, build_verifier
@@ -25,6 +26,11 @@ from agentscope_extensions.config import Settings, get_settings
 from agentscope_extensions.experts.db import ConnectionGuard, connect, migrate
 from agentscope_extensions.experts.service import ExpertService
 from agentscope_extensions.experts.store import ExpertStore
+from agentscope_extensions.resources.assembly_service import AssemblyService
+from agentscope_extensions.resources.hooks import make_assembly_hook
+from agentscope_extensions.resources.mcp_proxy import router as mcp_proxy_router
+from agentscope_extensions.resources.plan_service import PlanService
+from agentscope_extensions.resources.store import ResourceStore
 from agentscope_extensions.runtime.invocation import InvocationService
 from agentscope_extensions.runtime.store import InvocationStore
 from agentscope_extensions.sessions.binding import SessionBindingService
@@ -87,6 +93,16 @@ def create_app(
         conn.close()
 
     invocation_store = InvocationStore(guard)
+    resource_store = ResourceStore(guard)
+    plan_service = PlanService(resource_store, store)
+    assembly_service = AssemblyService(
+        resource_store,
+        session_binding_service,
+        as_client,
+        authz_store,
+        extension_base_url=settings.extension_base_url,
+    )
+    assembly_hook = make_assembly_hook(assembly_service)
     invocation_service = InvocationService(
         invocation_store,
         authz_service,
@@ -94,11 +110,12 @@ def create_app(
         store,
         as_client,
         authz_store,
+        assembly_hook=assembly_hook,
     )
 
     app = FastAPI(
         title="AgentScope Extensions Expert API",
-        version="0.6.0",
+        version="0.7.0",
         description=(
             "Phase 1 expert management API. "
             "Create retries are not idempotent; check the list and orphan_agents "
@@ -132,6 +149,9 @@ def create_app(
     app.state.session_binding_service = session_binding_service
     app.state.invocation_store = invocation_store
     app.state.invocation_service = invocation_service
+    app.state.resource_store = resource_store
+    app.state.plan_service = plan_service
+    app.state.assembly_service = assembly_service
 
     app.include_router(auth_router)
     app.include_router(authz_router)
@@ -139,6 +159,8 @@ def create_app(
     app.include_router(experts_router)
     app.include_router(taxonomies_router)
     app.include_router(invocation_router)
+    app.include_router(resources_router)
+    app.include_router(mcp_proxy_router)
 
     @app.get("/health")
     def health() -> dict[str, str]:

@@ -12,8 +12,8 @@ pytestmark = pytest.mark.unit
 
 
 def test_version_matches_package_metadata() -> None:
-    assert agentscope_extensions.__version__ == "0.6.0"
-    assert version("agentscope-extensions") == "0.6.0"
+    assert agentscope_extensions.__version__ == "0.7.0"
+    assert version("agentscope-extensions") == "0.7.0"
 
 
 def test_production_candidate_is_official_v2_0_13() -> None:

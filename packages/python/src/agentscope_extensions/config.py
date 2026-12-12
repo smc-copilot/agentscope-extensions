@@ -69,6 +69,9 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://127.0.0.1:5173", "http://localhost:5173"],
     )
 
+    # Public base URL of this Extension API (MCP proxy URLs in assembly).
+    extension_base_url: str = "http://127.0.0.1:8080"
+
     @field_validator("native_ui_agent_path_template")
     @classmethod
     def _validate_path_template(cls, value: str) -> str:

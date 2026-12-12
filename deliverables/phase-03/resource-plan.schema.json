@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentscope-extensions.local/schemas/resource-plan.json",
+  "title": "ExpertResourcePlan",
+  "type": "object",
+  "properties": {
+    "base_revision": { "type": "integer", "minimum": 0 },
+    "runtime_profile": {
+      "type": "object",
+      "properties": {
+        "image_digest": { "type": "string" },
+        "dependency_lock_ref": { "type": "string" },
+        "mount_policy_ref": { "type": "string" },
+        "egress_policy_ref": { "type": "string" }
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "resource_ref"],
+        "properties": {
+          "item_id": { "type": "string" },
+          "kind": {
+            "enum": ["SKILL", "READONLY_ASSET", "MCP", "KNOWLEDGE", "RUNTIME"]
+          },
+          "resource_ref": { "type": "string" },
+          "source": { "type": "string" },
+          "version": { "type": "string" },
+          "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "required": { "type": "boolean", "default": true },
+          "depends_on": { "type": "array", "items": { "type": "string" } },
+          "config": { "type": "object" },
+          "sort_order": { "type": "integer" }
+        }
+      }
+    }
+  },
+  "required": ["items"]
+}

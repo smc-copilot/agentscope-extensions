@@ -1,0 +1,38 @@
+# Isolated Phase 3 harness — extends Phase 2 stack with fake MCP/WeKnora.
+# Project: asext-p3-<run_id>. Do not attach production volumes.
+name: asext-phase03-harness
+
+# Standalone fakes; run alongside phase02 compose (same asext_p2 network name
+# only when composed in one project). Prefer:
+#   docker compose -f tests/integration/phase02/compose.yaml
+#                 -f tests/integration/phase03/compose.yaml up
+
+services:
+  fake-mcp:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - ../../../:/app
+    command:
+      - bash
+      - -lc
+      - pip install -q fastapi uvicorn && python tests/fakes/fake_mcp_upstream.py
+    networks: [asext_p2]
+    restart: "no"
+
+  fake-weknora:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - ../../../:/app
+    command:
+      - bash
+      - -lc
+      - pip install -q fastapi uvicorn && python tests/fakes/fake_weknora.py
+    networks: [asext_p2]
+    restart: "no"
+
+networks:
+  asext_p2:
+    external: true
+    name: asext-phase02-harness_asext_p2

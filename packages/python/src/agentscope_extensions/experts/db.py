@@ -7,7 +7,7 @@ import threading
 from importlib import resources
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -140,6 +140,18 @@ def migrate(conn: sqlite3.Connection) -> None:
             (6,),
         )
         current = 6
+    if current < 7:
+        resources_sql = (
+            resources.files("agentscope_extensions.resources")
+            .joinpath("schema.sql")
+            .read_text(encoding="utf-8")
+        )
+        conn.executescript(resources_sql)
+        conn.execute(
+            "INSERT INTO schema_version(version) VALUES (?)",
+            (7,),
+        )
+        current = 7
     # Fresh installs via schema.sql still need the unique index and orphan table
     # (schema.sql creates the table; unique index is migration-only for upgrades).
     _ensure_orphan_agents(conn)

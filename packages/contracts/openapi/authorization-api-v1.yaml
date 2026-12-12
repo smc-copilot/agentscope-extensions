@@ -194,6 +194,98 @@ paths:
           schema: { type: string }
       responses:
         "201": { description: Message invocation started or completed }
+  /api/v1/experts/{expert_id}/resources:
+    get:
+      summary: Get expert resource plan (active and draft)
+      tags: [resources]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Resource plan view }
+  /api/v1/experts/{expert_id}/resources/draft:
+    put:
+      summary: Save resource plan draft
+      tags: [resources]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Updated draft }
+        "409": { description: Revision conflict }
+  /api/v1/experts/{expert_id}/resources/validate:
+    post:
+      summary: Validate resource plan draft
+      tags: [resources]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Validation report }
+  /api/v1/experts/{expert_id}/resources/activate:
+    post:
+      summary: Activate validated draft for new sessions
+      tags: [resources]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Active plan }
+  /api/v1/experts/{expert_id}/assemblies:
+    get:
+      summary: List session assemblies for expert
+      tags: [resources]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Assembly list }
+  /api/v1/assemblies/{assembly_id}:
+    get:
+      summary: Get assembly detail with item results
+      tags: [resources]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: assembly_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Assembly detail }
+  /internal/mcp/{assembly_id}/tools/{tool_name}:
+    post:
+      summary: Proxy MCP tool invoke for a session assembly
+      tags: [internal-mcp]
+      parameters:
+        - name: assembly_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tool_name
+          in: path
+          required: true
+          schema: { type: string }
+        - name: X-AS-Assembly-Token
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Upstream tool result }
 components:
   securitySchemes:
     bearerAuth:
