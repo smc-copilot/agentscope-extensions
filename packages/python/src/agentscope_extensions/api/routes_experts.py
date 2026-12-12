@@ -27,7 +27,7 @@ def get_service(request: Request) -> ExpertService:
 
 
 def _map_error(exc: ExpertServiceError) -> HTTPException:
-    return HTTPException(status_code=exc.status_code, detail=str(exc))
+    return HTTPException(status_code=exc.status_code, detail=exc.to_detail())
 
 
 @router.get("", response_model=list[ExpertView])
@@ -69,9 +69,14 @@ def get_expert(
     expert_id: str,
     principal: Annotated[Principal, Depends(require_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
+    include_archived: Annotated[bool, Query()] = False,
 ) -> ExpertView:
     try:
-        return service.get_expert(principal, expert_id)
+        return service.get_expert(
+            principal,
+            expert_id,
+            include_archived=include_archived,
+        )
     except ExpertServiceError as exc:
         raise _map_error(exc) from exc
 

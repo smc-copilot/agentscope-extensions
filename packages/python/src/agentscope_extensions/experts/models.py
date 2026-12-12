@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 
 def utc_now() -> datetime:
@@ -22,6 +22,12 @@ class ExpertStatus(StrEnum):
     DRAFT = "draft"
     ACTIVE = "active"
     ARCHIVED = "archived"
+
+
+class BindingHealth(StrEnum):
+    HEALTHY = "HEALTHY"
+    UNHEALTHY = "UNHEALTHY"
+    UNKNOWN = "UNKNOWN"
 
 
 class Category(BaseModel):
@@ -62,8 +68,19 @@ class Expert(BaseModel):
 
 
 class ExpertView(Expert):
-    binding_healthy: bool | None = None
+    binding_health: BindingHealth | None = None
     debug_url: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def binding_healthy(self) -> bool | None:
+        if self.binding_health is None:
+            return None
+        if self.binding_health is BindingHealth.HEALTHY:
+            return True
+        if self.binding_health is BindingHealth.UNHEALTHY:
+            return False
+        return None
 
 
 class CreateExpertRequest(BaseModel):

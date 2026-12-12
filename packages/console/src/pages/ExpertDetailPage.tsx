@@ -1,7 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, type Expert } from "../api";
+import { api, type Expert, type TaxonomyItem } from "../api";
 import { useAuth } from "../auth";
+
+function healthLabel(expert: Expert): { text: string; warn: boolean } {
+  const health = expert.binding_health;
+  if (health === "HEALTHY") return { text: "HEALTHY", warn: false };
+  if (health === "UNHEALTHY") return { text: "UNHEALTHY", warn: true };
+  if (health === "UNKNOWN") return { text: "UNKNOWN", warn: true };
+  if (expert.binding_healthy === true) return { text: "HEALTHY", warn: false };
+  if (expert.binding_healthy === false) return { text: "UNHEALTHY", warn: true };
+  return { text: "UNKNOWN", warn: true };
+}
 
 export function ExpertDetailPage() {
   const { expertId = "" } = useParams();
@@ -11,18 +21,35 @@ export function ExpertDetailPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [status, setStatus] = useState("draft");
+  const [categoryId, setCategoryId] = useState("");
+  const [folderId, setFolderId] = useState("");
+  const [tagIds, setTagIds] = useState<string[]>([]);
+  const [categories, setCategories] = useState<TaxonomyItem[]>([]);
+  const [folders, setFolders] = useState<TaxonomyItem[]>([]);
+  const [tags, setTags] = useState<TaxonomyItem[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!token || !expertId) return;
-    void api
-      .getExpert(token, expertId)
-      .then((data) => {
+    void Promise.all([
+      api.getExpert(token, expertId, true),
+      api.listCategories(token),
+      api.listFolders(token),
+      api.listTags(token),
+    ])
+      .then(([data, c, f, t]) => {
         setExpert(data);
         setName(data.name);
         setDescription(data.description);
         setStatus(data.status);
+        setCategoryId(data.category_id || "");
+        setFolderId(data.folder_id || "");
+        setTagIds(data.tag_ids || []);
+        setCategories(c);
+        setFolders(f);
+        setTags(t);
       })
       .catch((err: Error) => setError(err.message));
   }, [token, expertId]);
@@ -32,13 +59,18 @@ export function ExpertDetailPage() {
     if (!token || !expertId) return;
     setBusy(true);
     setError(null);
+    setSaved(false);
     try {
       const updated = await api.updateExpert(token, expertId, {
         name,
         description,
         status,
+        category_id: categoryId || null,
+        folder_id: folderId || null,
+        tag_ids: tagIds,
       });
       setExpert(updated);
+      setSaved(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -60,8 +92,16 @@ export function ExpertDetailPage() {
     }
   }
 
+  function toggleTag(id: string) {
+    setTagIds((prev) =>
+      prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id],
+    );
+  }
+
   if (error && !expert) return <div className="panel error">{error}</div>;
   if (!expert) return <div className="panel muted">加载中…</div>;
+
+  const health = healthLabel(expert);
 
   return (
     <div className="stack">
@@ -78,7 +118,7 @@ export function ExpertDetailPage() {
             </div>
           </div>
           <div>
-            <strong>Agent ID</strong>
+            <strong>Agent ID（记录 id）</strong>
             <div>
               <code>{expert.agent_id}</code>
             </div>
@@ -90,13 +130,9 @@ export function ExpertDetailPage() {
           <div>
             <strong>绑定健康</strong>
             <div>
-              {expert.binding_healthy == null ? (
-                <span className="badge warn">未知</span>
-              ) : expert.binding_healthy ? (
-                <span className="badge">健康</span>
-              ) : (
-                <span className="badge warn">异常</span>
-              )}
+              <span className={health.warn ? "badge warn" : "badge"}>
+                {health.text}
+              </span>
             </div>
           </div>
           <div>
@@ -118,7 +154,7 @@ export function ExpertDetailPage() {
           <button
             type="button"
             className="secondary"
-            disabled={busy}
+            disabled={busy || expert.status === "archived"}
             onClick={() => void onArchive()}
           >
             归档
@@ -126,13 +162,14 @@ export function ExpertDetailPage() {
         </div>
         <p className="muted" style={{ marginTop: "0.8rem" }}>
           原生 Agent 配置仍由 AgentScope 管理；本页只保存 Expert 元数据与绑定。
-          调试跳转使用原生路径 `/chat/{"{agent_id}"}`。
+          调试跳转仅使用服务端生成的 debug_url。
         </p>
       </div>
 
       <form className="panel stack" onSubmit={onSave}>
         <h3 style={{ margin: 0 }}>编辑元数据</h3>
         {error ? <div className="error">{error}</div> : null}
+        {saved ? <div className="muted">已保存</div> : null}
         <label>
           名称
           <input value={name} onChange={(e) => setName(e.target.value)} required />
@@ -153,6 +190,49 @@ export function ExpertDetailPage() {
             <option value="archived">archived</option>
           </select>
         </label>
+        <div className="row">
+          <label>
+            分类
+            <select
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+            >
+              <option value="">（无）</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            文件夹
+            <select value={folderId} onChange={(e) => setFolderId(e.target.value)}>
+              <option value="">（无）</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <fieldset>
+          <legend>标签</legend>
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            {tags.map((t) => (
+              <label key={t.id} className="row" style={{ gap: "0.3rem" }}>
+                <input
+                  type="checkbox"
+                  checked={tagIds.includes(t.id)}
+                  onChange={() => toggleTag(t.id)}
+                />
+                {t.name}
+              </label>
+            ))}
+            {tags.length === 0 ? <span className="muted">暂无标签</span> : null}
+          </div>
+        </fieldset>
         <button type="submit" disabled={busy}>
           {busy ? "保存中…" : "保存"}
         </button>

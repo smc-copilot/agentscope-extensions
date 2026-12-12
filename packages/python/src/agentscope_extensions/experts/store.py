@@ -14,6 +14,7 @@ from agentscope_extensions.experts.models import (
     ExpertStatus,
     Folder,
     Tag,
+    new_id,
     utc_now,
 )
 
@@ -60,6 +61,21 @@ class ExpertStore:
             )
         return category
 
+    def get_category(self, category_id: str) -> Category | None:
+        with self._guard.lock:
+            row = self._guard.conn.execute(
+                "SELECT * FROM categories WHERE id = ?",
+                (category_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return Category(
+            id=row["id"],
+            name=row["name"],
+            created_at=_parse_dt(row["created_at"]),  # type: ignore[arg-type]
+            updated_at=_parse_dt(row["updated_at"]),  # type: ignore[arg-type]
+        )
+
     def list_categories(self) -> list[Category]:
         with self._guard.lock:
             rows = self._guard.conn.execute(
@@ -74,6 +90,14 @@ class ExpertStore:
             )
             for r in rows
         ]
+
+    def count_experts_referencing_category(self, category_id: str) -> int:
+        with self._guard.lock:
+            row = self._guard.conn.execute(
+                "SELECT COUNT(*) AS c FROM experts WHERE category_id = ?",
+                (category_id,),
+            ).fetchone()
+        return int(row["c"]) if row is not None else 0
 
     def delete_category(self, category_id: str) -> bool:
         with self._tx() as conn:
@@ -99,6 +123,22 @@ class ExpertStore:
             )
         return folder
 
+    def get_folder(self, folder_id: str) -> Folder | None:
+        with self._guard.lock:
+            row = self._guard.conn.execute(
+                "SELECT * FROM folders WHERE id = ?",
+                (folder_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return Folder(
+            id=row["id"],
+            name=row["name"],
+            category_id=row["category_id"],
+            created_at=_parse_dt(row["created_at"]),  # type: ignore[arg-type]
+            updated_at=_parse_dt(row["updated_at"]),  # type: ignore[arg-type]
+        )
+
     def list_folders(self) -> list[Folder]:
         with self._guard.lock:
             rows = self._guard.conn.execute(
@@ -114,6 +154,14 @@ class ExpertStore:
             )
             for r in rows
         ]
+
+    def count_experts_referencing_folder(self, folder_id: str) -> int:
+        with self._guard.lock:
+            row = self._guard.conn.execute(
+                "SELECT COUNT(*) AS c FROM experts WHERE folder_id = ?",
+                (folder_id,),
+            ).fetchone()
+        return int(row["c"]) if row is not None else 0
 
     def delete_folder(self, folder_id: str) -> bool:
         with self._tx() as conn:
@@ -137,6 +185,21 @@ class ExpertStore:
             )
         return tag
 
+    def get_tag(self, tag_id: str) -> Tag | None:
+        with self._guard.lock:
+            row = self._guard.conn.execute(
+                "SELECT * FROM tags WHERE id = ?",
+                (tag_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return Tag(
+            id=row["id"],
+            name=row["name"],
+            created_at=_parse_dt(row["created_at"]),  # type: ignore[arg-type]
+            updated_at=_parse_dt(row["updated_at"]),  # type: ignore[arg-type]
+        )
+
     def list_tags(self) -> list[Tag]:
         with self._guard.lock:
             rows = self._guard.conn.execute(
@@ -152,10 +215,47 @@ class ExpertStore:
             for r in rows
         ]
 
+    def count_experts_referencing_tag(self, tag_id: str) -> int:
+        with self._guard.lock:
+            row = self._guard.conn.execute(
+                "SELECT COUNT(*) AS c FROM expert_tags WHERE tag_id = ?",
+                (tag_id,),
+            ).fetchone()
+        return int(row["c"]) if row is not None else 0
+
     def delete_tag(self, tag_id: str) -> bool:
         with self._tx() as conn:
             cur = conn.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
             return cur.rowcount > 0
+
+    def tag_ids_exist(self, tag_ids: list[str]) -> set[str]:
+        if not tag_ids:
+            return set()
+        placeholders = ",".join("?" for _ in tag_ids)
+        with self._guard.lock:
+            rows = self._guard.conn.execute(
+                f"SELECT id FROM tags WHERE id IN ({placeholders})",
+                tag_ids,
+            ).fetchall()
+        return {r["id"] for r in rows}
+
+    # --- orphan agents ---
+    def record_orphan_agent(
+        self,
+        *,
+        agent_id: str,
+        owner_id: str,
+        error: str,
+    ) -> str:
+        orphan_id = new_id("orphan")
+        now = utc_now()
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO orphan_agents(id, agent_id, owner_id, error, created_at) "
+                "VALUES (?,?,?,?,?)",
+                (orphan_id, agent_id, owner_id, error, _dump_dt(now)),
+            )
+        return orphan_id
 
     # --- experts ---
     def _tag_ids_for(self, conn: sqlite3.Connection, expert_id: str) -> list[str]:
@@ -226,7 +326,7 @@ class ExpertStore:
         self,
         expert_id: str,
         *,
-        include_deleted: bool = False,
+        include_archived: bool = False,
     ) -> Expert | None:
         with self._guard.lock:
             conn = self._guard.conn
@@ -237,7 +337,13 @@ class ExpertStore:
             if row is None:
                 return None
             expert = self._row_to_expert(conn, row)
-        if expert.deleted_at is not None and not include_deleted:
+        if expert.deleted_at is not None and not include_archived:
+            return None
+        if (
+            expert.status is ExpertStatus.ARCHIVED
+            and expert.deleted_at is None
+            and not include_archived
+        ):
             return None
         return expert
 
@@ -250,13 +356,11 @@ class ExpertStore:
         tag_id: str | None = None,
         status: ExpertStatus | None = None,
         include_archived: bool = False,
-        include_deleted: bool = False,
     ) -> list[Expert]:
         clauses: list[str] = []
         params: list[object] = []
-        if not include_deleted:
-            clauses.append("deleted_at IS NULL")
         if not include_archived:
+            clauses.append("deleted_at IS NULL")
             clauses.append("status != ?")
             params.append(ExpertStatus.ARCHIVED.value)
         if q:
@@ -307,9 +411,12 @@ class ExpertStore:
         return expert
 
     def soft_delete_expert(self, expert_id: str) -> Expert | None:
-        expert = self.get_expert(expert_id, include_deleted=True)
-        if expert is None or expert.deleted_at is not None:
+        """Archive expert. Idempotent: already-archived returns the same row."""
+        expert = self.get_expert(expert_id, include_archived=True)
+        if expert is None:
             return None
+        if expert.deleted_at is not None or expert.status is ExpertStatus.ARCHIVED:
+            return expert
         now = utc_now()
         expert.status = ExpertStatus.ARCHIVED
         expert.deleted_at = now

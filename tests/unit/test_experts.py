@@ -27,6 +27,7 @@ def test_create_list_search_expert(
     assert body["name"] == "Alpha Bot"
     assert body["agent_id"].startswith("agent_")
     assert body["owner_id"] == "user-admin"
+    assert body["binding_health"] == "HEALTHY"
     assert body["binding_healthy"] is True
     assert body["debug_url"].endswith(f"/chat/{body['agent_id']}")
     assert as_mock.create_calls[0]["user_id"] == "user-admin"
@@ -34,6 +35,7 @@ def test_create_list_search_expert(
     listed = client.get("/api/v1/experts", headers=_auth(admin_token))
     assert listed.status_code == 200
     assert len(listed.json()) == 1
+    assert listed.json()[0]["binding_health"] is None
 
     searched = client.get(
         "/api/v1/experts",
@@ -70,6 +72,28 @@ def test_bind_existing_agent(
     )
     assert response.status_code == 201
     assert response.json()["agent_id"] == "agent_existing"
+
+
+def test_bind_data_id_only_rejected(
+    client: TestClient,
+    admin_token: str,
+    as_mock,
+) -> None:
+    as_mock.agents["rec_1"] = {
+        "id": "rec_1",
+        "user_id": "user-admin",
+        "data": {"id": "data_only", "name": "Nested"},
+    }
+    response = client.post(
+        "/api/v1/experts",
+        headers=_auth(admin_token),
+        json={
+            "name": "Nope",
+            "mode": "bind_existing",
+            "agent_id": "data_only",
+        },
+    )
+    assert response.status_code == 400
 
 
 def test_bind_invisible_agent_rejected(
@@ -112,12 +136,34 @@ def test_update_and_detail_health(
         headers=_auth(admin_token),
     )
     assert detail.status_code == 200
+    assert detail.json()["binding_health"] == "HEALTHY"
     assert detail.json()["binding_healthy"] is True
+
+
+def test_detail_unknown_when_agentscope_errors(
+    client: TestClient,
+    admin_token: str,
+    as_mock,
+) -> None:
+    created = client.post(
+        "/api/v1/experts",
+        headers=_auth(admin_token),
+        json={"name": "Gamma", "mode": "create_agent"},
+    ).json()
+    as_mock.fail_list = True
+    detail = client.get(
+        f"/api/v1/experts/{created['expert_id']}",
+        headers=_auth(admin_token),
+    )
+    assert detail.status_code == 200
+    assert detail.json()["binding_health"] == "UNKNOWN"
+    assert detail.json()["binding_healthy"] is None
 
 
 def test_soft_delete_archives_expert(
     client: TestClient,
     admin_token: str,
+    as_mock,
 ) -> None:
     created = client.post(
         "/api/v1/experts",
@@ -125,6 +171,7 @@ def test_soft_delete_archives_expert(
         json={"name": "Gone", "mode": "create_agent"},
     ).json()
     expert_id = created["expert_id"]
+    agent_id = created["agent_id"]
     deleted = client.delete(
         f"/api/v1/experts/{expert_id}",
         headers=_auth(admin_token),
@@ -141,6 +188,49 @@ def test_soft_delete_archives_expert(
         headers=_auth(admin_token),
     )
     assert missing.status_code == 404
+
+    archived = client.get(
+        f"/api/v1/experts/{expert_id}",
+        headers=_auth(admin_token),
+        params={"include_archived": True},
+    )
+    assert archived.status_code == 200
+    assert archived.json()["status"] == "archived"
+
+    with_archived = client.get(
+        "/api/v1/experts",
+        headers=_auth(admin_token),
+        params={"include_archived": True},
+    )
+    assert any(item["expert_id"] == expert_id for item in with_archived.json())
+
+    # Idempotent archive
+    again = client.delete(
+        f"/api/v1/experts/{expert_id}",
+        headers=_auth(admin_token),
+    )
+    assert again.status_code == 200
+    assert again.json()["status"] == "archived"
+
+    # Native agent must still exist
+    assert agent_id in as_mock.agents
+
+
+def test_invalid_taxonomy_refs_return_400(
+    client: TestClient,
+    admin_token: str,
+) -> None:
+    response = client.post(
+        "/api/v1/experts",
+        headers=_auth(admin_token),
+        json={
+            "name": "Bad",
+            "mode": "create_agent",
+            "category_id": "cat_missing",
+        },
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"]["error_code"] == "INVALID_CATEGORY"
 
 
 def test_orphan_agent_cleaned_when_persist_fails(
@@ -166,6 +256,31 @@ def test_orphan_agent_cleaned_when_persist_fails(
     assert as_mock.delete_calls, "expected AgentScope delete_agent cleanup"
     assert as_mock.agents == {}
     monkeypatch.setattr(store_mod.ExpertStore, "create_expert", original)
+
+
+def test_orphan_recorded_when_cleanup_fails(
+    client: TestClient,
+    admin_token: str,
+    as_mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agentscope_extensions.experts import store as store_mod
+
+    def boom(self, expert):  # noqa: ANN001
+        raise RuntimeError("simulated db failure")
+
+    as_mock.fail_delete = True
+    monkeypatch.setattr(store_mod.ExpertStore, "create_expert", boom)
+    response = client.post(
+        "/api/v1/experts",
+        headers=_auth(admin_token),
+        json={"name": "OrphanKeep", "mode": "create_agent"},
+    )
+    assert response.status_code == 500
+    detail = response.json()["detail"]
+    assert detail["error_code"] == "PERSIST_FAILED"
+    assert "agent_id" in detail
+    assert "orphan_record_id" in detail
 
 
 def test_taxonomy_crud(client: TestClient, admin_token: str) -> None:
@@ -232,3 +347,43 @@ def test_taxonomy_crud(client: TestClient, admin_token: str) -> None:
     )
     assert expert.status_code == 201
     assert expert.json()["tag_ids"] == [tag.json()["id"]]
+
+    # Referenced taxonomy deletes return 409
+    assert (
+        client.delete(
+            f"/api/v1/taxonomies/categories/{category_id}",
+            headers=_auth(admin_token),
+        ).status_code
+        == 409
+    )
+    assert (
+        client.delete(
+            f"/api/v1/taxonomies/folders/{folder.json()['id']}",
+            headers=_auth(admin_token),
+        ).status_code
+        == 409
+    )
+    assert (
+        client.delete(
+            f"/api/v1/taxonomies/tags/{tag.json()['id']}",
+            headers=_auth(admin_token),
+        ).status_code
+        == 409
+    )
+
+    # Duplicate folder name under same category → 409
+    dup = client.post(
+        "/api/v1/taxonomies/folders",
+        headers=_auth(admin_token),
+        json={"name": "Q1", "category_id": category_id},
+    )
+    assert dup.status_code == 409
+
+
+def test_production_rejects_mock_auth() -> None:
+    from pydantic import ValidationError
+
+    from agentscope_extensions.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(env="production", auth_mode="mock")

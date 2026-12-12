@@ -73,12 +73,16 @@ class _AgentScopeMock:
         self.agents: dict[str, dict] = {}
         self.create_calls: list[dict] = []
         self.delete_calls: list[str] = []
+        self.fail_list = False
+        self.fail_delete = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == "/agent/schema/v2" and request.method == "GET":
             return httpx.Response(200, json={"schema": {"type": "object"}})
         if path == "/agent/" and request.method == "GET":
+            if self.fail_list:
+                return httpx.Response(503, text="upstream down")
             user = request.headers.get("X-User-ID", "")
             agents = [a for a in self.agents.values() if a.get("user_id") == user]
             return httpx.Response(200, json={"agents": agents, "total": len(agents)})
@@ -96,6 +100,8 @@ class _AgentScopeMock:
         if path.startswith("/agent/") and request.method == "DELETE":
             agent_id = path.rsplit("/", 1)[-1]
             self.delete_calls.append(agent_id)
+            if self.fail_delete:
+                return httpx.Response(500, text="delete failed")
             self.agents.pop(agent_id, None)
             return httpx.Response(204)
         return httpx.Response(404, json={"detail": "not found"})

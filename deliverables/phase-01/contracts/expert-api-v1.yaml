@@ -1,0 +1,642 @@
+openapi: 3.1.0
+info:
+  title: AgentScope Extensions Expert API
+  version: 0.4.0
+  description: |
+    Phase 1 enterprise Expert management API (platform_admin / expert_developer).
+    Not Octop employee invocation.
+
+    Identity boundary:
+    - Casdoor login / JWT authenticity belong to AgentScope native identity.
+    - This Extension consumes a trusted principal and authorizes Expert ops.
+    - `auth_mode=mock`: Bearer HS256 for local/tests only.
+    - `auth_mode=forwarded`: AgentScope (or gateway) forwards subject/roles
+      with `X-AS-Identity-Proof` (shared secret). Client `X-User-ID` is never auth.
+
+    Idempotency: create retries are **not** idempotent. On failure, operators
+    should check the expert list and `orphan_agents` before retrying.
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /health:
+    get:
+      summary: Liveness
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+  /api/v1/auth/me:
+    get:
+      summary: Current principal
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      responses:
+        "200":
+          description: Principal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrincipalView"
+        "401":
+          description: Missing/invalid identity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/identity-contract:
+    get:
+      summary: Document trusted-identity handshake expected from AgentScope
+      responses:
+        "200":
+          description: Contract
+  /api/v1/auth/mock-token:
+    post:
+      summary: Mint mock Bearer (ASEXT_AUTH_MODE=mock only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MockTokenRequest"
+      responses:
+        "200":
+          description: Token
+        "400":
+          description: Not in mock mode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/gate-check:
+    get:
+      summary: Expert management role gate
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      responses:
+        "200":
+          description: Allowed
+        "403":
+          description: Missing management role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/experts:
+    get:
+      summary: List experts (excludes archived by default; no health probe)
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+        - in: query
+          name: category_id
+          schema:
+            type: string
+        - in: query
+          name: folder_id
+          schema:
+            type: string
+        - in: query
+          name: tag_id
+          schema:
+            type: string
+        - in: query
+          name: status
+          schema:
+            $ref: "#/components/schemas/ExpertStatus"
+        - in: query
+          name: include_archived
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Expert list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExpertView"
+        "403":
+          description: Missing management role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      summary: Create expert (new agent or bind existing)
+      description: |
+        Not idempotent. On persist failure after Agent create, Extension attempts
+        orphan cleanup; if cleanup fails, an `orphan_agents` row is recorded.
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateExpertRequest"
+            examples:
+              create_agent:
+                value:
+                  name: Sales Expert
+                  mode: create_agent
+                  system_prompt: You're a helpful sales assistant.
+                  tag_ids: []
+              bind_existing:
+                value:
+                  name: Bound Expert
+                  mode: bind_existing
+                  agent_id: rec_abcdef
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpertView"
+        "400":
+          description: Validation / invisible agent / invalid taxonomy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: AgentScope unavailable or auth failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "504":
+          description: AgentScope timeout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/experts/{expert_id}:
+    parameters:
+      - $ref: "#/components/parameters/ExpertId"
+    get:
+      summary: Expert detail with binding_health and debug_url
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - in: query
+          name: include_archived
+          schema:
+            type: boolean
+            default: false
+          description: When true, return soft-deleted / archived experts
+      responses:
+        "200":
+          description: Expert view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpertView"
+        "404":
+          description: Not found or archived (without include_archived)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Update expert metadata
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateExpertRequest"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpertView"
+        "400":
+          description: Invalid taxonomy refs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      summary: Soft-delete (archive) expert; never deletes native Agent
+      description: Idempotent — repeating DELETE on an archived expert returns 200.
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      responses:
+        "200":
+          description: Archived expert view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpertView"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/taxonomies/categories:
+    get:
+      summary: List categories
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      responses:
+        "200":
+          description: Categories
+    post:
+      summary: Create category
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaxonomyCreateRequest"
+      responses:
+        "201":
+          description: Created
+        "409":
+          description: Name conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/taxonomies/categories/{category_id}:
+    delete:
+      summary: Delete category (409 if referenced by any expert)
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - $ref: "#/components/parameters/CategoryId"
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Still referenced
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/taxonomies/folders:
+    get:
+      summary: List folders
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      responses:
+        "200":
+          description: Folders
+    post:
+      summary: Create folder (unique name per category_id)
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaxonomyCreateRequest"
+      responses:
+        "201":
+          description: Created
+        "400":
+          description: Unknown category_id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Name conflict under category
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/taxonomies/folders/{folder_id}:
+    delete:
+      summary: Delete folder (409 if referenced)
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - $ref: "#/components/parameters/FolderId"
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Still referenced
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/taxonomies/tags:
+    get:
+      summary: List tags
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      responses:
+        "200":
+          description: Tags
+    post:
+      summary: Create tag
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaxonomyCreateRequest"
+      responses:
+        "201":
+          description: Created
+        "409":
+          description: Name conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/taxonomies/tags/{tag_id}:
+    delete:
+      summary: Delete tag (409 if referenced)
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - $ref: "#/components/parameters/TagId"
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Still referenced
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Mock HS256 Bearer when ASEXT_AUTH_MODE=mock
+    agentscopeForwarded:
+      type: apiKey
+      in: header
+      name: X-AS-Identity-Proof
+      description: |
+        Shared secret proving the forwarder is AgentScope/gateway.
+        Also send X-AS-User-Subject, optional X-AS-User-Roles / X-AS-User-Name.
+  parameters:
+    ExpertId:
+      name: expert_id
+      in: path
+      required: true
+      schema:
+        type: string
+    CategoryId:
+      name: category_id
+      in: path
+      required: true
+      schema:
+        type: string
+    FolderId:
+      name: folder_id
+      in: path
+      required: true
+      schema:
+        type: string
+    TagId:
+      name: tag_id
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    ExpertStatus:
+      type: string
+      enum: [draft, active, archived]
+    BindingHealth:
+      type: string
+      enum: [HEALTHY, UNHEALTHY, UNKNOWN]
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          oneOf:
+            - type: string
+            - type: object
+              properties:
+                message:
+                  type: string
+                error_code:
+                  type: string
+                  description: |
+                    Examples: INVALID_CATEGORY, TAXONOMY_IN_USE,
+                    AGENTSCOPE_UNAVAILABLE, AGENTSCOPE_TIMEOUT,
+                    AGENTSCOPE_AUTH_FAILED, PERSIST_FAILED
+                agent_id:
+                  type: string
+                orphan_record_id:
+                  type: string
+                reference_count:
+                  type: integer
+      example:
+        detail:
+          message: category is referenced by 2 expert(s)
+          error_code: TAXONOMY_IN_USE
+          reference_count: 2
+    PrincipalView:
+      type: object
+      properties:
+        subject:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        display_name:
+          type: string
+          nullable: true
+        can_manage_experts:
+          type: boolean
+        auth_source:
+          type: string
+    MockTokenRequest:
+      type: object
+      properties:
+        subject:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        name:
+          type: string
+          nullable: true
+    CreateExpertRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        mode:
+          type: string
+          enum: [create_agent, bind_existing]
+          default: create_agent
+        agent_id:
+          type: string
+          description: Required for bind_existing; must be list record id
+        status:
+          $ref: "#/components/schemas/ExpertStatus"
+        category_id:
+          type: string
+        folder_id:
+          type: string
+        tag_ids:
+          type: array
+          items:
+            type: string
+        system_prompt:
+          type: string
+          description: Passed to AgentScope on create_agent only; not stored on Expert
+    UpdateExpertRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          $ref: "#/components/schemas/ExpertStatus"
+        category_id:
+          type: string
+          nullable: true
+        folder_id:
+          type: string
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: string
+    ExpertView:
+      type: object
+      required:
+        - expert_id
+        - agent_id
+        - name
+        - owner_id
+        - status
+        - created_at
+        - updated_at
+      properties:
+        expert_id:
+          type: string
+        agent_id:
+          type: string
+          description: AgentScope list record id
+        name:
+          type: string
+        description:
+          type: string
+        owner_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/ExpertStatus"
+        category_id:
+          type: string
+          nullable: true
+        folder_id:
+          type: string
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+        binding_health:
+          allOf:
+            - $ref: "#/components/schemas/BindingHealth"
+          nullable: true
+          description: Set on detail/create/update when health is checked; null on list
+        binding_healthy:
+          type: boolean
+          nullable: true
+          description: Derived — true only when HEALTHY; null when UNKNOWN or unchecked
+        debug_url:
+          type: string
+          nullable: true
+          description: Native UI jump from server config + record id (URL-encoded)
+    TaxonomyCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        category_id:
+          type: string
+          nullable: true
