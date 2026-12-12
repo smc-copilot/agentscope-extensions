@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
 
-from agentscope_extensions.auth.principal import Principal
+from agentscope_extensions.auth.principal import Principal, Role
 from agentscope_extensions.auth.verifiers import MockJwtVerifier, roles_from_raw
 from agentscope_extensions.config import Settings
 
@@ -50,6 +50,10 @@ async def get_principal(
         str | None,
         Header(alias="X-AS-User-Name"),
     ] = None,
+    x_as_user_dept: Annotated[
+        str | None,
+        Header(alias="X-AS-User-Dept"),
+    ] = None,
 ) -> Principal:
     """Resolve principal from AgentScope-forwarded identity or mock Bearer.
 
@@ -76,9 +80,11 @@ async def get_principal(
             subject=x_as_user_subject,
             roles=roles_from_raw(x_as_user_roles),
             display_name=x_as_user_name,
+            dept_id=x_as_user_dept,
             raw_claims={
                 "source": "agentscope_forwarded",
                 "roles": x_as_user_roles,
+                "dept_id": x_as_user_dept,
             },
         )
         _reject_spoofed_user_id(principal, x_user_id)
@@ -117,5 +123,31 @@ async def require_manager(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="platform_admin or expert_developer role required",
+        )
+    return principal
+
+
+async def require_approver(
+    principal: Annotated[Principal, Depends(get_principal)],
+) -> Principal:
+    if not principal.can_approve_subscriptions():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="approver role required",
+        )
+    return principal
+
+
+async def require_authz_reader(
+    principal: Annotated[Principal, Depends(get_principal)],
+) -> Principal:
+    if not (
+        principal.can_view_authz_admin()
+        or principal.can_manage_experts()
+        or Role.EMPLOYEE in principal.roles
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="authorized principal required",
         )
     return principal

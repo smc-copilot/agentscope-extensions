@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from agentscope_extensions.adapters.agentscope.client import (
@@ -13,6 +13,9 @@ from agentscope_extensions.adapters.agentscope.client import (
 )
 from agentscope_extensions.auth.principal import Principal
 from agentscope_extensions.config import Settings
+
+if TYPE_CHECKING:
+    from agentscope_extensions.authz.service import AuthzService
 from agentscope_extensions.experts.models import (
     BindingHealth,
     Category,
@@ -62,10 +65,12 @@ class ExpertService:
         store: ExpertStore,
         agentscope: AgentScopeClient,
         settings: Settings,
+        authz_service: AuthzService | None = None,
     ) -> None:
         self._store = store
         self._agentscope = agentscope
         self._settings = settings
+        self._authz_service = authz_service
 
     def debug_url(self, agent_id: str) -> str:
         encoded = quote(agent_id, safe="")
@@ -292,10 +297,14 @@ class ExpertService:
         return self._to_view(expert, check_health=True)
 
     def archive_expert(self, principal: Principal, expert_id: str) -> ExpertView:
-        del principal
         expert = self._store.soft_delete_expert(expert_id)
         if expert is None:
             raise ExpertServiceError("expert not found", status_code=404)
+        if self._authz_service is not None:
+            self._authz_service.on_expert_archived(
+                expert_id,
+                actor_id=principal.subject,
+            )
         return self._to_view(expert, check_health=False)
 
     def delete_expert(self, principal: Principal, expert_id: str) -> ExpertView:

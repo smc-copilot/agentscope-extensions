@@ -63,6 +63,7 @@ class MockJwtVerifier(JwtVerifier):
             subject=str(claims["sub"]),
             roles=roles_from_raw(claims.get("roles") or claims.get("role")),
             display_name=claims.get("name"),
+            dept_id=claims.get("dept_id"),
             raw_claims=claims,
         )
 
@@ -73,6 +74,7 @@ class MockJwtVerifier(JwtVerifier):
         roles: list[Role],
         expires_seconds: int = 3600,
         name: str | None = None,
+        dept_id: str | None = None,
     ) -> str:
         import time
 
@@ -88,6 +90,8 @@ class MockJwtVerifier(JwtVerifier):
         }
         if name:
             payload["name"] = name
+        if dept_id:
+            payload["dept_id"] = dept_id
         return jwt.encode(payload, self._secret, algorithm="HS256")
 
 

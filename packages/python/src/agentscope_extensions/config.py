@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     agentscope_tls_verify: bool | str = True
     agentscope_origin: str | None = None
 
+    storage_backend: Literal["sqlite", "postgresql"] = "sqlite"
+    database_url: str | None = None
+    redis_url: str | None = None
+
     sqlite_path: Path = Field(
         default_factory=lambda: Path(".data") / "experts.db",
     )

@@ -32,7 +32,9 @@ def me(principal: Annotated[Principal, Depends(get_principal)]) -> dict:
         "subject": principal.subject,
         "roles": [r.value for r in principal.roles],
         "display_name": principal.display_name,
+        "dept_id": principal.dept_id,
         "can_manage_experts": principal.can_manage_experts(),
+        "can_approve": principal.can_approve_subscriptions(),
         "auth_source": principal.raw_claims.get("source", "mock_bearer"),
     }
 
