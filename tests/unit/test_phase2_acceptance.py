@@ -189,6 +189,30 @@ def test_secrets_are_rejected() -> None:
     with pytest.raises(SecretDetectedError) as err:
         service.create_draft(sample_manifest(), relative_files, "alice")
     assert any("url_credentials" in issue for issue in err.value.issues)
+    port_and_email = sample_manifest(expert_version="1.0.1")
+    port_and_email["description"] = (
+        "docs at https://legal-api.internal:8443/v1 contact owner@example.com"
+    )
+    service.create_draft(port_and_email, sample_files(), "alice")
+    port_file = sample_files()
+    port_file["docs/contacts.md"] = (
+        b"Connect to https://legal-api.internal:8443/v1\nContact owner@example.com\n"
+    )
+    service.create_draft(sample_manifest(expert_version="1.0.2"), port_file, "alice")
+    email_userinfo = sample_manifest()
+    email_userinfo["description"] = (
+        "callback https://user@example.com:secret@db.internal/hooks"
+    )
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(email_userinfo, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
+    encoded_email_userinfo = sample_manifest()
+    encoded_email_userinfo["source"]["repository"] = (
+        "https://user%40example.com:secret@db.internal/repo.git"
+    )
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(encoded_email_userinfo, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
 
 
 def test_build_schema_checks_raw_manifest() -> None:

@@ -29,12 +29,10 @@ FORBIDDEN_VALUE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# Matches scheme://user:password@host and protocol-relative //user:password@host.
-# Password may contain '/' or space after decoding (user%3Ap%2Fss@host).
-USERINFO_PASSWORD_PATTERN = re.compile(
-    r"(?:[a-z][a-z0-9+.-]*:)?//[^\s/@]*:[^@]*@",
-    re.IGNORECASE,
-)
+# Authority after '//' stops at path, query, fragment, or whitespace so
+# host:port cannot consume a later '@'. Overlapping '//' is scanned so
+# '///user:pass@host' still matches.
+AUTHORITY_END_PATTERN = re.compile(r"[\s/?#]")
 QUERY_PAIR_PATTERN = re.compile(r"[?&]([^=&#\s]+)=", re.IGNORECASE)
 MAX_UNQUOTE_ROUNDS = 32
 
@@ -92,12 +90,36 @@ def _query_has_secret_key(text: str) -> bool:
     return False
 
 
+def _authority_at(text: str, cursor: int) -> str:
+    match = AUTHORITY_END_PATTERN.search(text, cursor)
+    end = match.start() if match else len(text)
+    return text[cursor:end]
+
+
+def _authority_has_password(authority: str) -> bool:
+    if "@" not in authority:
+        return False
+    userinfo = authority.rsplit("@", 1)[0]
+    return ":" in userinfo or ":" in unquote(userinfo)
+
+
+def _text_has_userinfo_password(text: str) -> bool:
+    start = 0
+    while True:
+        index = text.find("//", start)
+        if index < 0:
+            return False
+        if _authority_has_password(_authority_at(text, index + 2)):
+            return True
+        start = index + 1
+
+
 def _contains_url_credentials(text: str) -> bool:
     variants, truncated = _unfold_encodings(text)
     if truncated:
         return True
     for variant in variants:
-        if USERINFO_PASSWORD_PATTERN.search(variant):
+        if _text_has_userinfo_password(variant):
             return True
         if _query_has_secret_key(variant):
             return True
