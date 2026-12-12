@@ -63,8 +63,17 @@ def developer_token(mock_verifier: MockJwtVerifier) -> str:
 def employee_token(mock_verifier: MockJwtVerifier) -> str:
     return mock_verifier.issue(
         subject="user-employee",
-        roles=[],
+        roles=[Role.EMPLOYEE],
         name="Employee",
+    )
+
+
+@pytest.fixture
+def approver_token(mock_verifier: MockJwtVerifier) -> str:
+    return mock_verifier.issue(
+        subject="user-approver",
+        roles=[Role.DEPARTMENT_ADMIN],
+        name="Approver",
     )
 
 
