@@ -163,6 +163,37 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Workspace binding }
+  /api/v1/invocations:
+    post:
+      summary: Invoke expert via AgentScope native runtime
+      tags: [invocation]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: Invocation created }
+  /api/v1/invocations/{invocation_id}:
+    get:
+      summary: Get invocation status and result summary
+      tags: [invocation]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: invocation_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Invocation record }
+  /api/v1/sessions/{session_id}/messages:
+    post:
+      summary: Send a message on an authorized session binding
+      tags: [invocation]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201": { description: Message invocation started or completed }
 components:
   securitySchemes:
     bearerAuth:

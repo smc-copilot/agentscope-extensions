@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/)
 (PEP 440 compatible).
 
+## [0.6.0] - 2026-12-13
+
+### Added
+
+- Phase 2 PR-A runtime invocation: `InvocationService`, `/api/v1/invocations`,
+  session messages, SQLite schema **v6** `invocation` table.
+- `AgentScopeClient` session/chat/result/interrupt and workspace skill/MCP methods.
+- `resolve_native_user_id` identity mapping helper (server-side only).
+- Unit tests with mocked AgentScope; `scripts/runtime_invocation_client.py`.
+
+### Changed
+
+- `SessionBindingService.create_binding` optionally provisions native sessions
+  (`runtime_ref`).
+- Package version **0.6.0**.
+
 ## [0.5.1] - 2026-12-12
 
 ### Added

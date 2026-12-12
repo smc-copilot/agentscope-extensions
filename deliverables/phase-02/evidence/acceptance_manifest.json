@@ -2,8 +2,8 @@
   "phase": "02",
   "prd": "PRD-02_AgentScope_Extension_企业专家授权与会话隔离_V1.1",
   "baseline": "AgentScope_企业专家管理平台_产品阶段基线_V1.4",
-  "package_version": "0.5.1",
-  "branch": "feature/phase-2-authz-isolation",
+  "package_version": "0.6.0",
+  "branch": "feature/phase-2-runtime-invocation",
   "base_commit": "a428a44",
   "verdict": "PASS_WITH_LIMITATIONS",
   "formal_acceptance": "BLOCKED",
@@ -13,7 +13,7 @@
   },
   "tests": {
     "unit_junit": "evidence/junit-results.xml",
-    "openapi_merge_ops": 34,
+    "openapi_merge_ops": 37,
     "console_build": "PASS",
     "revoke_sla_rounds": 100,
     "revoke_sla_result": "PASS_engineering_synthetic",
@@ -33,7 +33,9 @@
     "G-02-06": "ENG_PASS",
     "G-02-07": "BLOCKED",
     "G-02-08": "BLOCKED",
-    "G-02-09": "BLOCKED"
+    "G-02-09": "BLOCKED",
+    "S2-04": "ENG_PARTIAL",
+    "S2-05": "ENG_PARTIAL"
   },
   "wp02_h": {
     "status": "BLOCKED",

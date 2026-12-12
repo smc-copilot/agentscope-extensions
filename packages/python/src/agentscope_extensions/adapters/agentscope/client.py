@@ -10,6 +10,8 @@ Callers must never pass a browser-supplied X-User-ID into this client.
 
 from __future__ import annotations
 
+import json
+import time
 from typing import Any, Literal
 
 import httpx
@@ -181,3 +183,234 @@ class AgentScopeClient:
         """Match list record ``id`` only (not nested ``data.id``)."""
         agents = self.list_agents(user_id)
         return any(str(agent.get("id") or "") == agent_id for agent in agents)
+
+    def create_session(
+        self,
+        user_id: str,
+        agent_id: str,
+        *,
+        workspace_id: str | None = None,
+        name: str | None = None,
+        knowledge_config: dict[str, Any] | None = None,
+    ) -> str:
+        body: dict[str, Any] = {"agent_id": agent_id}
+        if workspace_id is not None:
+            body["workspace_id"] = workspace_id
+        if name is not None:
+            body["name"] = name
+        if knowledge_config is not None:
+            body["knowledge_config"] = knowledge_config
+        try:
+            response = self._client.post(
+                "/sessions/",
+                headers=self._headers(user_id, writing=True),
+                json=body,
+            )
+        except httpx.HTTPError as exc:
+            raise self._map_transport(exc) from exc
+        if response.status_code >= 400:
+            self._raise_http(response, action="create session")
+        payload = response.json()
+        session_id = payload.get("session_id")
+        if not session_id:
+            raise AgentScopeError("create session response missing session_id")
+        return str(session_id)
+
+    def get_session_status(
+        self,
+        user_id: str,
+        session_id: str,
+        *,
+        agent_id: str,
+    ) -> dict[str, Any]:
+        try:
+            response = self._client.get(
+                f"/sessions/{session_id}/status",
+                headers=self._headers(user_id),
+                params={"agent_id": agent_id},
+            )
+        except httpx.HTTPError as exc:
+            raise self._map_transport(exc) from exc
+        if response.status_code >= 400:
+            self._raise_http(response, action="get session status")
+        return response.json()
+
+    def send_chat(
+        self,
+        user_id: str,
+        agent_id: str,
+        session_id: str,
+        input_text: str,
+        *,
+        message_id: str | None = None,
+    ) -> dict[str, Any]:
+        """POST /chat/ with AgentScope ``ChatRequest`` user ``Msg`` shape."""
+        msg: dict[str, Any] = {
+            "name": "user",
+            "role": "user",
+            "content": [{"type": "text", "text": input_text}],
+        }
+        if message_id is not None:
+            msg["id"] = message_id
+        body = {
+            "agent_id": agent_id,
+            "session_id": session_id,
+            "input": msg,
+        }
+        try:
+            response = self._client.post(
+                "/chat/",
+                headers=self._headers(user_id, writing=True),
+                json=body,
+            )
+        except httpx.HTTPError as exc:
+            raise self._map_transport(exc) from exc
+        if response.status_code >= 400:
+            self._raise_http(response, action="send chat")
+        return response.json()
+
+    def wait_input_result(
+        self,
+        user_id: str,
+        session_id: str,
+        message_id: str,
+        *,
+        agent_id: str,
+        timeout_seconds: float = 120.0,
+        poll_interval: float = 1.0,
+    ) -> dict[str, Any]:
+        """Poll ``GET /sessions/{session_id}/inputs/{message_id}/result``."""
+        deadline = time.monotonic() + timeout_seconds
+        last: dict[str, Any] | None = None
+        pending_states = frozenset({"pending", "started", "queued", "steering"})
+        while time.monotonic() < deadline:
+            try:
+                response = self._client.get(
+                    f"/sessions/{session_id}/inputs/{message_id}/result",
+                    headers=self._headers(user_id),
+                    params={"agent_id": agent_id},
+                )
+            except httpx.HTTPError as exc:
+                raise self._map_transport(exc) from exc
+            if response.status_code >= 400:
+                self._raise_http(response, action="input result")
+            last = response.json()
+            state = str(last.get("state") or "").lower()
+            if state and state not in pending_states:
+                return last
+            time.sleep(poll_interval)
+        if last is not None:
+            return last
+        raise AgentScopeError(
+            "input result poll timed out",
+            status_code=504,
+            error_code="AGENTSCOPE_TIMEOUT",
+        )
+
+    def interrupt_session(
+        self,
+        user_id: str,
+        session_id: str,
+        *,
+        agent_id: str,
+    ) -> None:
+        try:
+            response = self._client.post(
+                f"/sessions/{session_id}/interrupt",
+                headers=self._headers(user_id, writing=True),
+                params={"agent_id": agent_id},
+            )
+        except httpx.HTTPError as exc:
+            raise self._map_transport(exc) from exc
+        if response.status_code == 404:
+            return
+        if response.status_code >= 400:
+            self._raise_http(response, action="interrupt session")
+
+    def list_workspace_skills(
+        self,
+        user_id: str,
+        agent_id: str,
+        session_id: str,
+    ) -> list[Any]:
+        try:
+            response = self._client.get(
+                "/workspace/skill",
+                headers=self._headers(user_id),
+                params={"agent_id": agent_id, "session_id": session_id},
+            )
+        except httpx.HTTPError as exc:
+            raise self._map_transport(exc) from exc
+        if response.status_code >= 400:
+            self._raise_http(response, action="list workspace skills")
+        payload = response.json()
+        return list(payload) if isinstance(payload, list) else []
+
+    def upload_workspace_skill(
+        self,
+        user_id: str,
+        agent_id: str,
+        session_id: str,
+        *,
+        files: list[tuple[str, bytes]],
+        manifest: dict[str, Any],
+    ) -> None:
+        multipart: list[tuple[str, Any]] = [
+            ("manifest", (None, json.dumps(manifest), "application/json")),
+        ]
+        for path, content in files:
+            multipart.append(("files", (path, content)))
+        try:
+            response = self._client.post(
+                "/workspace/skill/upload",
+                headers={
+                    k: v
+                    for k, v in self._headers(user_id, writing=True).items()
+                    if k != "Content-Type"
+                },
+                params={"agent_id": agent_id, "session_id": session_id},
+                files=multipart,
+            )
+        except httpx.HTTPError as exc:
+            raise self._map_transport(exc) from exc
+        if response.status_code >= 400:
+            self._raise_http(response, action="upload workspace skill")
+
+    def add_workspace_mcp(
+        self,
+        user_id: str,
+        agent_id: str,
+        session_id: str,
+        mcp: dict[str, Any],
+    ) -> None:
+        try:
+            response = self._client.post(
+                "/workspace/mcp",
+                headers=self._headers(user_id, writing=True),
+                json=mcp,
+                params={"agent_id": agent_id, "session_id": session_id},
+            )
+        except httpx.HTTPError as exc:
+            raise self._map_transport(exc) from exc
+        if response.status_code >= 400:
+            self._raise_http(response, action="add workspace mcp")
+
+    def remove_workspace_mcp(
+        self,
+        user_id: str,
+        agent_id: str,
+        session_id: str,
+        mcp_name: str,
+    ) -> None:
+        try:
+            response = self._client.delete(
+                f"/workspace/mcp/{mcp_name}",
+                headers=self._headers(user_id, writing=True),
+                params={"agent_id": agent_id, "session_id": session_id},
+            )
+        except httpx.HTTPError as exc:
+            raise self._map_transport(exc) from exc
+        if response.status_code == 404:
+            return
+        if response.status_code >= 400:
+            self._raise_http(response, action="remove workspace mcp")

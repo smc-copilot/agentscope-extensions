@@ -613,6 +613,22 @@ class AuthzStore:
             )
         return binding
 
+    def set_workspace_runtime_ref(
+        self,
+        workspace_id: str,
+        runtime_ref: str,
+    ) -> WorkspaceBinding | None:
+        now = _dump_dt(utc_now())
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE workspace_binding SET runtime_ref = ?, updated_at = ? "
+                "WHERE workspace_id = ?",
+                (runtime_ref, now, workspace_id),
+            )
+            if cur.rowcount == 0:
+                return None
+        return self.get_workspace_binding(workspace_id)
+
     def get_workspace_binding(self, workspace_id: str) -> WorkspaceBinding | None:
         with self._guard.lock:
             row = self._guard.conn.execute(

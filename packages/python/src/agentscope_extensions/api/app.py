@@ -13,6 +13,7 @@ from agentscope_extensions.adapters.agentscope.client import AgentScopeClient
 from agentscope_extensions.api.routes_auth import router as auth_router
 from agentscope_extensions.api.routes_authz import router as authz_router
 from agentscope_extensions.api.routes_experts import router as experts_router
+from agentscope_extensions.api.routes_invocation import router as invocation_router
 from agentscope_extensions.api.routes_sessions import router as sessions_router
 from agentscope_extensions.api.routes_taxonomies import router as taxonomies_router
 from agentscope_extensions.auth.verifiers import MockJwtVerifier, build_verifier
@@ -24,6 +25,8 @@ from agentscope_extensions.config import Settings, get_settings
 from agentscope_extensions.experts.db import ConnectionGuard, connect, migrate
 from agentscope_extensions.experts.service import ExpertService
 from agentscope_extensions.experts.store import ExpertStore
+from agentscope_extensions.runtime.invocation import InvocationService
+from agentscope_extensions.runtime.store import InvocationStore
 from agentscope_extensions.sessions.binding import SessionBindingService
 
 
@@ -83,9 +86,19 @@ def create_app(
             as_client.close()
         conn.close()
 
+    invocation_store = InvocationStore(guard)
+    invocation_service = InvocationService(
+        invocation_store,
+        authz_service,
+        session_binding_service,
+        store,
+        as_client,
+        authz_store,
+    )
+
     app = FastAPI(
         title="AgentScope Extensions Expert API",
-        version="0.5.0",
+        version="0.6.0",
         description=(
             "Phase 1 expert management API. "
             "Create retries are not idempotent; check the list and orphan_agents "
@@ -117,12 +130,15 @@ def create_app(
     app.state.authz_service = authz_service
     app.state.auth_epoch_service = epoch_service
     app.state.session_binding_service = session_binding_service
+    app.state.invocation_store = invocation_store
+    app.state.invocation_service = invocation_service
 
     app.include_router(auth_router)
     app.include_router(authz_router)
     app.include_router(sessions_router)
     app.include_router(experts_router)
     app.include_router(taxonomies_router)
+    app.include_router(invocation_router)
 
     @app.get("/health")
     def health() -> dict[str, str]:
