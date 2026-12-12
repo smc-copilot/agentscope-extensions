@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
-import { useAuth } from "../auth";
+import { hasConsoleAccess, useAuth } from "../auth";
 
 export function LoginPage() {
   const { token, me, loginWithToken } = useAuth();
@@ -8,7 +8,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (token && me?.can_manage_experts) {
+  if (token && hasConsoleAccess(me)) {
     return <Navigate to="/" replace />;
   }
 

@@ -26,6 +26,100 @@ export type TaxonomyItem = {
   category_id?: string | null;
 };
 
+export type MeProfile = {
+  subject: string;
+  roles: string[];
+  display_name: string | null;
+  dept_id?: string | null;
+  can_manage_experts: boolean;
+  can_approve?: boolean;
+  auth_source?: string;
+};
+
+export type Permission =
+  | "expert:discover"
+  | "expert:invoke"
+  | "expert:manage"
+  | "expert:admin";
+
+export type SubjectType = "employee" | "department" | "role";
+
+export type GrantStatus = "active" | "revoked" | "expired" | "denied";
+
+export type Grant = {
+  grant_id: string;
+  subject_type: SubjectType;
+  subject_id: string;
+  expert_id: string;
+  permission: Permission;
+  status: GrantStatus;
+  valid_from: string | null;
+  valid_until: string | null;
+  created_by: string | null;
+  reason: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SubscriptionStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "CANCELLED";
+
+export type SubscriptionRequest = {
+  request_id: string;
+  employee_id: string;
+  expert_id: string;
+  dept_id: string | null;
+  reason: string;
+  status: SubscriptionStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DecisionResult =
+  | "ALLOW"
+  | "DENY"
+  | "NOT_FOUND"
+  | "EXPIRED"
+  | "REVOKED"
+  | "INDETERMINATE";
+
+export type AuthDecision = {
+  result: DecisionResult;
+  permission: Permission;
+  expert_id: string;
+  subject: string;
+  reasons: string[];
+  sources: string[];
+};
+
+export type ExpertAuthzSummary = {
+  expert_id: string;
+  discover: AuthDecision;
+  invoke: AuthDecision;
+};
+
+export type ExpertCatalogEntry = {
+  expert_id: string;
+  name: string;
+  description: string;
+  status: string;
+  requestable: boolean;
+  callable: boolean;
+};
+
+export type SessionBinding = {
+  session_id: string;
+  employee_id: string;
+  expert_id: string;
+  agent_id: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ExpertListParams = {
   q?: string;
   category_id?: string;
@@ -114,14 +208,118 @@ function expertsQuery(params: ExpertListParams = {}): string {
 }
 
 export const api = {
-  me: (token: string) =>
-    request<{
-      subject: string;
-      roles: string[];
-      display_name: string | null;
-      can_manage_experts: boolean;
-      auth_source?: string;
-    }>("/api/v1/auth/me", token),
+  me: (token: string) => request<MeProfile>("/api/v1/auth/me", token),
+
+  listCatalog: (token: string) =>
+    request<ExpertCatalogEntry[]>("/api/v1/experts/catalog", token),
+
+  getAuthzDecision: (token: string, expertId: string) =>
+    request<ExpertAuthzSummary>(
+      `/api/v1/authz/experts/${encodeURIComponent(expertId)}`,
+      token,
+    ),
+
+  checkAuthz: (
+    token: string,
+    body: { expert_id: string; permission: Permission },
+  ) =>
+    request<AuthDecision>("/api/v1/authz/check", token, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  listGrants: (token: string, expertId: string) =>
+    request<Grant[]>(
+      `/api/v1/experts/${encodeURIComponent(expertId)}/grants`,
+      token,
+    ),
+
+  createGrant: (
+    token: string,
+    expertId: string,
+    body: {
+      subject_type: SubjectType;
+      subject_id: string;
+      permission: Permission;
+      reason?: string | null;
+      valid_from?: string | null;
+      valid_until?: string | null;
+    },
+  ) =>
+    request<Grant>(
+      `/api/v1/experts/${encodeURIComponent(expertId)}/grants`,
+      token,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  revokeGrant: (token: string, grantId: string) =>
+    request<void>(`/api/v1/grants/${encodeURIComponent(grantId)}`, token, {
+      method: "DELETE",
+    }),
+
+  listSubscriptionRequests: (
+    token: string,
+    params?: { expert_id?: string; status?: SubscriptionStatus },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.expert_id) qs.set("expert_id", params.expert_id);
+    if (params?.status) qs.set("status", params.status);
+    const text = qs.toString();
+    return request<SubscriptionRequest[]>(
+      `/api/v1/subscription-requests${text ? `?${text}` : ""}`,
+      token,
+    );
+  },
+
+  createSubscriptionRequest: (
+    token: string,
+    body: { expert_id: string; reason?: string },
+  ) =>
+    request<SubscriptionRequest>("/api/v1/subscription-requests", token, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  approveSubscription: (
+    token: string,
+    requestId: string,
+    comment = "",
+  ) =>
+    request<SubscriptionRequest>(
+      `/api/v1/subscription-requests/${encodeURIComponent(requestId)}/approve`,
+      token,
+      { method: "POST", body: JSON.stringify({ comment }) },
+    ),
+
+  rejectSubscription: (token: string, requestId: string, comment = "") =>
+    request<SubscriptionRequest>(
+      `/api/v1/subscription-requests/${encodeURIComponent(requestId)}/reject`,
+      token,
+      { method: "POST", body: JSON.stringify({ comment }) },
+    ),
+
+  cancelSubscription: (token: string, requestId: string) =>
+    request<SubscriptionRequest>(
+      `/api/v1/subscription-requests/${encodeURIComponent(requestId)}/cancel`,
+      token,
+      { method: "POST" },
+    ),
+
+  createSessionBinding: (
+    token: string,
+    body: { expert_id: string; agent_id: string },
+  ) =>
+    request<SessionBinding>("/api/v1/sessions/bindings", token, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  authorizeSession: (token: string, sessionId: string) =>
+    request<SessionBinding>(
+      `/api/v1/sessions/${encodeURIComponent(sessionId)}/authorize`,
+      token,
+      { method: "POST" },
+    ),
   listExperts: (token: string, params: ExpertListParams = {}) =>
     request<Expert[]>(`/api/v1/experts${expertsQuery(params)}`, token),
   getExpert: (token: string, id: string, includeArchived = false) => {

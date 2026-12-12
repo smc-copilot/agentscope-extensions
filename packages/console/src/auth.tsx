@@ -7,14 +7,28 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, setUnauthorizedHandler } from "./api";
+import { api, setUnauthorizedHandler, type MeProfile } from "./api";
 
-type Me = {
-  subject: string;
-  roles: string[];
-  display_name: string | null;
-  can_manage_experts: boolean;
+const APPROVER_ROLES = new Set([
+  "platform_admin",
+  "expert_admin",
+  "department_admin",
+]);
+
+export type Me = MeProfile & {
+  can_approve: boolean;
 };
+
+function enrichMe(profile: MeProfile): Me {
+  const can_approve =
+    profile.can_approve ??
+    profile.roles.some((role) => APPROVER_ROLES.has(role));
+  return { ...profile, can_approve };
+}
+
+export function hasConsoleAccess(me: Me | null): boolean {
+  return me != null && me.roles.length > 0;
+}
 
 type AuthState = {
   token: string | null;
@@ -33,9 +47,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
 
   const loginWithToken = useCallback(async (next: string) => {
-    const profile = await api.me(next);
-    if (!profile.can_manage_experts) {
-      throw new Error("需要 platform_admin 或 expert_developer 角色");
+    const profile = enrichMe(await api.me(next));
+    if (profile.roles.length === 0) {
+      throw new Error("当前身份无可用角色，无法登录控制台");
     }
     localStorage.setItem(STORAGE_KEY, next);
     setToken(next);
@@ -61,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void api
       .me(token)
       .then((profile) => {
-        if (!cancelled) setMe(profile);
+        if (!cancelled) setMe(enrichMe(profile));
       })
       .catch(() => {
         if (!cancelled) logout();
