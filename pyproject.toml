@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentscope-extensions"
-version = "0.1.0"
-description = "Enterprise extensions for AgentScope: identity, adapters, assembly, invocation, and governance."
+version = "0.2.0"
+description = "Enterprise extensions for AgentScope: expert asset management, plus later identity and invocation modules."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
@@ -24,7 +24,12 @@ classifiers = [
 # candidate: upstream official tag v2.0.13
 # (commit 2a736ad65c8be91f59717bb6093af0d8f7633a98).
 # Fork main at 2.0.14dev is tracking-only and is not a production baseline.
-dependencies = []
+dependencies = [
+    "cryptography>=43.0",
+    "jsonschema>=4.23",
+    "packaging>=24.0",
+    "PyYAML>=6.0",
+]
 
 [project.optional-dependencies]
 agentscope = [
@@ -50,7 +55,7 @@ package-dir = { "" = "packages/python/src" }
 where = ["packages/python/src"]
 
 [tool.setuptools.package-data]
-agentscope_extensions = ["py.typed"]
+agentscope_extensions = ["py.typed", "bundle/schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

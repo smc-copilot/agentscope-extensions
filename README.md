@@ -7,8 +7,10 @@ invocation, metering, expert-bundle governance, and (later) the Expert Console.
 The AgentScope fork (`smc-copilot/agentscope`) stays a clean upstream mirror
 plus minimum core patches. Business code does not go there.
 
-**Status:** repository initialization (REP-01–REP-09 / P0-01). No business
-features yet. Do not treat this tree as a migrated adapter codebase.
+**Status:** Phase 2 expert asset management (plan §8) is implemented in
+`packages/python` with in-memory backends. Historical adapter source is
+still **not located**. Phase 1 runtime security and Phase 3 Console are
+not in this tree.
 
 ## Repository duties
 
@@ -29,8 +31,8 @@ Production secrets never enter Git. Development examples may later live under
 | Tracking / evaluation only | fork `main` **2.0.14dev** | not a production baseline |
 
 The Python package extra `agentscope` pins `agentscope==2.0.13` (upstream PyPI
-when the fork has no local patches). The skeleton does not import AgentScope;
-install the extra when adapter code lands.
+when the fork has no local patches). Expert management does not import
+AgentScope; install the extra when Phase 1 adapter code lands.
 
 ```bash
 pip install -e ".[dev]"
@@ -51,35 +53,33 @@ pre-commit install   # optional local hook
 
 CI runs the same lint, unit tests, and `python -m build` on pull requests.
 
-## Layout (first slice)
+## Layout
 
-The development plan lists a full multi-package tree. This PR only creates
-what initialization needs. `packages/python` is the only implemented package.
-Empty placeholders for Console, contracts, deploy, and business modules are
-not created in advance.
+`packages/python` is the implemented backend package. `packages/contracts`
+holds the ExpertBundle JSON Schema. Console is not started.
 
 ```text
 .
-├── README.md
-├── CONTRIBUTING.md
-├── CHANGELOG.md
-├── pyproject.toml
-├── .pre-commit-config.yaml
-├── .github/workflows/ci.yml
 ├── packages/python/src/agentscope_extensions/
+│   ├── bundle/
+│   ├── release/
+│   ├── evaluation/
+│   └── expert.py
+├── packages/contracts/json-schema/
 ├── tests/unit/
 └── docs/
     ├── adr/
-    └── phase-0/
+    ├── phase-0/
+    └── phase-2/
 ```
 
 ## Current release gate
 
-Phase 1 business work (Casdoor gateway, Redis revocation, SkillHub, Octop MCP
-proxy, ExpertBundle, Console, DGO Hub) must wait for Phase 0. Adapter source
-claimed in earlier drafts is **not located**; see
+Expert-management §8.3 items that can run locally are covered by
+`tests/unit/test_phase2_acceptance.py`. Live DeepEval, Promptfoo, Langfuse,
+WeKnora, and PostgreSQL are **not verified**. Adapter source claimed in
+earlier drafts is **not located**; see
 [`docs/phase-0/existing-adapter-location.md`](docs/phase-0/existing-adapter-location.md).
-Do not regenerate a substitute implementation from module names.
 
 ## License
 
