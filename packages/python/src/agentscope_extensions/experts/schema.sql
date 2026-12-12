@@ -46,7 +46,16 @@ CREATE TABLE IF NOT EXISTS expert_tags (
     PRIMARY KEY (expert_id, tag_id)
 );
 
+CREATE TABLE IF NOT EXISTS orphan_agents (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    error TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_experts_name ON experts(name);
 CREATE INDEX IF NOT EXISTS idx_experts_owner ON experts(owner_id);
 CREATE INDEX IF NOT EXISTS idx_experts_status ON experts(status);
 CREATE INDEX IF NOT EXISTS idx_experts_deleted ON experts(deleted_at);
+CREATE INDEX IF NOT EXISTS idx_orphan_agents_agent ON orphan_agents(agent_id);

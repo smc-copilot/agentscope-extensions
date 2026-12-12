@@ -20,6 +20,18 @@ from agentscope_extensions.experts.service import ExpertService
 from agentscope_extensions.experts.store import ExpertStore
 
 
+def _build_agentscope_client(settings: Settings) -> AgentScopeClient:
+    return AgentScopeClient(
+        settings.agentscope_base_url,
+        timeout=settings.agentscope_timeout_seconds,
+        identity_mode=settings.agentscope_identity_mode,
+        basic_user=settings.agentscope_basic_user,
+        basic_password=settings.agentscope_basic_password,
+        tls_verify=settings.agentscope_tls_verify,
+        origin=settings.agentscope_origin,
+    )
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -28,15 +40,16 @@ def create_app(
     sqlite_path: Path | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    # Re-run production guards when Settings was constructed with overrides.
+    if settings.env == "production":
+        Settings.model_validate(settings.model_dump())
+
     db_path = sqlite_path or settings.sqlite_path
     conn = connect(db_path)
     migrate(conn)
     guard = ConnectionGuard(conn)
     store = ExpertStore(guard)
-    as_client = agentscope_client or AgentScopeClient(
-        settings.agentscope_base_url,
-        timeout=settings.agentscope_timeout_seconds,
-    )
+    as_client = agentscope_client or _build_agentscope_client(settings)
     verifier = jwt_verifier or build_verifier(settings)
     owns_client = agentscope_client is None
 
@@ -49,8 +62,12 @@ def create_app(
 
     app = FastAPI(
         title="AgentScope Extensions Expert API",
-        version="0.3.2",
-        description="Phase 1 expert management API",
+        version="0.4.0",
+        description=(
+            "Phase 1 expert management API. "
+            "Create retries are not idempotent; check the list and orphan_agents "
+            "before retrying a failed create."
+        ),
         lifespan=lifespan,
     )
     app.add_middleware(

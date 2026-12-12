@@ -1,0 +1,18 @@
+{
+  "phase": "01",
+  "prd": "PRD-01_AgentScope_Extension_企业专家管理基础产品_V1.0",
+  "package_version": "0.4.0",
+  "verdict": "PASS_WITH_LIMITATIONS",
+  "agentscope": {
+    "version": "2.0.13",
+    "commit": "2a736ad65c8be91f59717bb6093af0d8f7633a98",
+    "public_entry": "https://192.168.99.69:18081"
+  },
+  "tests": {
+    "unit": "PASS",
+    "integration_live": "PASS",
+    "openapi_contract": "PASS"
+  },
+  "blocked": ["T1-03"],
+  "limitations": ["S1-04_per_user_visibility", "S1-15_employee_ui_gate", "S1-17_workflow_scope"]
+}

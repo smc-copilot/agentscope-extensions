@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentscope-extensions"
-version = "0.3.2"
+version = "0.4.0"
 description = "Enterprise extensions for AgentScope: identity, adapters, assembly, invocation, and governance."
 readme = "README.md"
 license = "Apache-2.0"
@@ -41,6 +41,7 @@ dev = [
     "ruff>=0.8",
     "pre-commit>=4.0",
     "build>=1.2",
+    "PyYAML>=6.0",
 ]
 
 [project.scripts]

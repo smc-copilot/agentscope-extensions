@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api } from "./api";
+import { api, setUnauthorizedHandler } from "./api";
 
 type Me = {
   subject: string;
@@ -47,6 +47,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setMe(null);
   }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      logout();
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [logout]);
 
   useEffect(() => {
     if (!token || me) return;

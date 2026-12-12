@@ -14,7 +14,7 @@ __all__ = [
     "AGENTSCOPE_TRACKING_VERSION",
 ]
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 
 # Upstream official tag used as the production candidate core.
 AGENTSCOPE_PRODUCTION_CANDIDATE = "2.0.13"

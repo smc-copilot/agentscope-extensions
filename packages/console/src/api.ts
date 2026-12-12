@@ -1,5 +1,7 @@
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
+export type BindingHealth = "HEALTHY" | "UNHEALTHY" | "UNKNOWN" | null;
+
 export type Expert = {
   expert_id: string;
   agent_id: string;
@@ -13,6 +15,7 @@ export type Expert = {
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;
+  binding_health?: BindingHealth;
   binding_healthy?: boolean | null;
   debug_url?: string | null;
 };
@@ -22,6 +25,55 @@ export type TaxonomyItem = {
   name: string;
   category_id?: string | null;
 };
+
+export type ExpertListParams = {
+  q?: string;
+  category_id?: string;
+  folder_id?: string;
+  tag_id?: string;
+  status?: string;
+  include_archived?: boolean;
+};
+
+export class ApiError extends Error {
+  status: number;
+  body: string;
+
+  constructor(status: number, body: string) {
+    super(formatErrorMessage(status, body));
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+function formatErrorMessage(status: number, body: string): string {
+  try {
+    const parsed = JSON.parse(body) as {
+      detail?: string | { message?: string; error_code?: string; reference_count?: number };
+    };
+    const detail = parsed.detail;
+    if (typeof detail === "string") return detail;
+    if (detail && typeof detail === "object") {
+      const parts = [detail.message || body];
+      if (detail.error_code) parts.push(`[${detail.error_code}]`);
+      if (detail.reference_count != null) {
+        parts.push(`引用数 ${detail.reference_count}`);
+      }
+      return parts.join(" ");
+    }
+  } catch {
+    /* raw text */
+  }
+  return body || `HTTP ${status}`;
+}
+
+type UnauthorizedHandler = () => void;
+let onUnauthorized: UnauthorizedHandler | null = null;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
+  onUnauthorized = handler;
+}
 
 async function request<T>(
   path: string,
@@ -34,14 +86,31 @@ async function request<T>(
     headers.set("Content-Type", "application/json");
   }
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (response.status === 401 || response.status === 403) {
+    onUnauthorized?.();
+    const detail = await response.text();
+    throw new ApiError(response.status, detail);
+  }
   if (!response.ok) {
     const detail = await response.text();
-    throw new Error(detail || response.statusText);
+    throw new ApiError(response.status, detail);
   }
   if (response.status === 204) {
     return undefined as T;
   }
   return (await response.json()) as T;
+}
+
+function expertsQuery(params: ExpertListParams = {}): string {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set("q", params.q);
+  if (params.category_id) qs.set("category_id", params.category_id);
+  if (params.folder_id) qs.set("folder_id", params.folder_id);
+  if (params.tag_id) qs.set("tag_id", params.tag_id);
+  if (params.status) qs.set("status", params.status);
+  if (params.include_archived) qs.set("include_archived", "true");
+  const text = qs.toString();
+  return text ? `?${text}` : "";
 }
 
 export const api = {
@@ -53,12 +122,12 @@ export const api = {
       can_manage_experts: boolean;
       auth_source?: string;
     }>("/api/v1/auth/me", token),
-  listExperts: (token: string, q?: string) => {
-    const qs = q ? `?q=${encodeURIComponent(q)}` : "";
-    return request<Expert[]>(`/api/v1/experts${qs}`, token);
+  listExperts: (token: string, params: ExpertListParams = {}) =>
+    request<Expert[]>(`/api/v1/experts${expertsQuery(params)}`, token),
+  getExpert: (token: string, id: string, includeArchived = false) => {
+    const qs = includeArchived ? "?include_archived=true" : "";
+    return request<Expert>(`/api/v1/experts/${id}${qs}`, token);
   },
-  getExpert: (token: string, id: string) =>
-    request<Expert>(`/api/v1/experts/${id}`, token),
   createExpert: (
     token: string,
     body: {
@@ -69,6 +138,7 @@ export const api = {
       category_id?: string;
       folder_id?: string;
       tag_ids?: string[];
+      system_prompt?: string;
     },
   ) =>
     request<Expert>("/api/v1/experts", token, {

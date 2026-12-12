@@ -7,7 +7,7 @@ import threading
 from importlib import resources
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -17,6 +17,49 @@ def connect(path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     return conn
+
+
+def _ensure_orphan_agents(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS orphan_agents ("
+        "id TEXT PRIMARY KEY,"
+        "agent_id TEXT NOT NULL,"
+        "owner_id TEXT NOT NULL,"
+        "error TEXT NOT NULL,"
+        "created_at TEXT NOT NULL"
+        ")"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_orphan_agents_agent ON orphan_agents(agent_id)"
+    )
+
+
+def _ensure_folder_name_unique(conn: sqlite3.Connection) -> None:
+    """Unique folder name per category_id (SQLite treats NULLs as distinct)."""
+    indexes = {r["name"] for r in conn.execute("PRAGMA index_list(folders)").fetchall()}
+    if "uq_folders_category_name" in indexes:
+        return
+    # Deduplicate before adding the unique index (keep oldest by created_at).
+    dupes = conn.execute(
+        "SELECT category_id, name, COUNT(*) AS c FROM folders "
+        "GROUP BY category_id, name HAVING c > 1"
+    ).fetchall()
+    for row in dupes:
+        keep = conn.execute(
+            "SELECT id FROM folders WHERE category_id IS ? AND name = ? "
+            "ORDER BY created_at ASC LIMIT 1",
+            (row["category_id"], row["name"]),
+        ).fetchone()
+        if keep is None:
+            continue
+        conn.execute(
+            "DELETE FROM folders WHERE category_id IS ? AND name = ? AND id != ?",
+            (row["category_id"], row["name"], keep["id"]),
+        )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_folders_category_name "
+        "ON folders(category_id, name)"
+    )
 
 
 def migrate(conn: sqlite3.Connection) -> None:
@@ -46,6 +89,19 @@ def migrate(conn: sqlite3.Connection) -> None:
             "INSERT INTO schema_version(version) VALUES (?)",
             (2,),
         )
+        current = 2
+    if current < 3:
+        _ensure_orphan_agents(conn)
+        _ensure_folder_name_unique(conn)
+        conn.execute(
+            "INSERT INTO schema_version(version) VALUES (?)",
+            (3,),
+        )
+        current = 3
+    # Fresh installs via schema.sql still need the unique index and orphan table
+    # (schema.sql creates the table; unique index is migration-only for upgrades).
+    _ensure_orphan_agents(conn)
+    _ensure_folder_name_unique(conn)
     conn.commit()
 
 

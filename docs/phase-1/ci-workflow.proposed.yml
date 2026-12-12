@@ -43,7 +43,7 @@ jobs:
         run: python scripts/check_openapi.py
 
       - name: Unit tests
-        run: python -m pytest tests/unit
+        run: python -m pytest tests/unit --junitxml=junit-unit.xml
 
       - name: Build sdist and wheel
         run: python -m build

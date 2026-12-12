@@ -27,7 +27,7 @@ def get_service(request: Request) -> ExpertService:
 
 
 def _map_error(exc: ExpertServiceError) -> HTTPException:
-    return HTTPException(status_code=exc.status_code, detail=str(exc))
+    return HTTPException(status_code=exc.status_code, detail=exc.to_detail())
 
 
 @router.get("/categories", response_model=list[Category])
@@ -46,7 +46,10 @@ def create_category(
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> Category:
     del principal
-    return service.create_category(body)
+    try:
+        return service.create_category(body)
+    except ExpertServiceError as exc:
+        raise _map_error(exc) from exc
 
 
 @router.delete("/categories/{category_id}", status_code=204)
@@ -78,7 +81,10 @@ def create_folder(
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> Folder:
     del principal
-    return service.create_folder(body)
+    try:
+        return service.create_folder(body)
+    except ExpertServiceError as exc:
+        raise _map_error(exc) from exc
 
 
 @router.delete("/folders/{folder_id}", status_code=204)
@@ -110,7 +116,10 @@ def create_tag(
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> Tag:
     del principal
-    return service.create_tag(body)
+    try:
+        return service.create_tag(body)
+    except ExpertServiceError as exc:
+        raise _map_error(exc) from exc
 
 
 @router.delete("/tags/{tag_id}", status_code=204)

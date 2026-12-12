@@ -12,9 +12,12 @@ export function CreateExpertPage() {
     "create_agent",
   );
   const [agentId, setAgentId] = useState("");
+  const [systemPrompt, setSystemPrompt] = useState(
+    "You're a helpful assistant.",
+  );
   const [categoryId, setCategoryId] = useState("");
   const [folderId, setFolderId] = useState("");
-  const [tagId, setTagId] = useState("");
+  const [tagIds, setTagIds] = useState<string[]>([]);
   const [categories, setCategories] = useState<TaxonomyItem[]>([]);
   const [folders, setFolders] = useState<TaxonomyItem[]>([]);
   const [tags, setTags] = useState<TaxonomyItem[]>([]);
@@ -34,6 +37,12 @@ export function CreateExpertPage() {
     });
   }, [token]);
 
+  function toggleTag(id: string) {
+    setTagIds((prev) =>
+      prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id],
+    );
+  }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!token) return;
@@ -45,9 +54,11 @@ export function CreateExpertPage() {
         description,
         mode,
         agent_id: mode === "bind_existing" ? agentId : undefined,
+        system_prompt:
+          mode === "create_agent" ? systemPrompt : undefined,
         category_id: categoryId || undefined,
         folder_id: folderId || undefined,
-        tag_ids: tagId ? [tagId] : [],
+        tag_ids: tagIds,
       });
       navigate(`/experts/${expert.expert_id}`);
     } catch (err) {
@@ -62,7 +73,7 @@ export function CreateExpertPage() {
       <h2>新建专家</h2>
       <p className="muted">
         不复制原生 AgentData/Prompt。空白创建会调用 AgentScope 创建 Agent 后写入绑定；关联模式只保存已有
-        agent_id。
+        Agent 记录 id。
       </p>
       <label>
         名称
@@ -90,14 +101,24 @@ export function CreateExpertPage() {
       </label>
       {mode === "bind_existing" ? (
         <label>
-          Agent ID
+          Agent 记录 ID
           <input
             value={agentId}
             onChange={(e) => setAgentId(e.target.value)}
+            placeholder="列表返回的顶层 id，不是 data.id"
             required
           />
         </label>
-      ) : null}
+      ) : (
+        <label>
+          System prompt（仅创建 Agent 时使用，不落库）
+          <textarea
+            rows={3}
+            value={systemPrompt}
+            onChange={(e) => setSystemPrompt(e.target.value)}
+          />
+        </label>
+      )}
       <div className="row">
         <label>
           分类
@@ -124,18 +145,23 @@ export function CreateExpertPage() {
             ))}
           </select>
         </label>
-        <label>
-          标签
-          <select value={tagId} onChange={(e) => setTagId(e.target.value)}>
-            <option value="">（无）</option>
-            {tags.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
+      <fieldset>
+        <legend>标签（可多选）</legend>
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          {tags.map((t) => (
+            <label key={t.id} className="row" style={{ gap: "0.3rem" }}>
+              <input
+                type="checkbox"
+                checked={tagIds.includes(t.id)}
+                onChange={() => toggleTag(t.id)}
+              />
+              {t.name}
+            </label>
+          ))}
+          {tags.length === 0 ? <span className="muted">暂无标签</span> : null}
+        </div>
+      </fieldset>
       {error ? <div className="error">{error}</div> : null}
       <button type="submit" disabled={busy}>
         {busy ? "保存中…" : "保存"}
