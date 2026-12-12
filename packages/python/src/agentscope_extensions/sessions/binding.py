@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from agentscope_extensions.auth.principal import Principal
+
+if TYPE_CHECKING:
+    from agentscope_extensions.adapters.agentscope.client import AgentScopeClient
 from agentscope_extensions.authz.epoch import AuthEpochService
 from agentscope_extensions.authz.models import (
     Permission,
@@ -45,6 +50,9 @@ class SessionBindingService:
         principal: Principal,
         expert_id: str,
         agent_id: str,
+        *,
+        agentscope_client: AgentScopeClient | None = None,
+        native_user_id: str | None = None,
     ) -> SessionBinding:
         try:
             self._authz.ensure_can(principal, expert_id, Permission.INVOKE)
@@ -59,6 +67,14 @@ class SessionBindingService:
                 expert_id,
             )
         now = utc_now()
+        native_session_id: str | None = None
+        if agentscope_client is not None:
+            uid = native_user_id or principal.subject
+            native_session_id = agentscope_client.create_session(
+                uid,
+                agent_id,
+                workspace_id=workspace_id,
+            )
         binding = SessionBinding(
             session_id=session_id,
             employee_id=principal.subject,
@@ -77,7 +93,7 @@ class SessionBindingService:
             session_id=session_id,
             employee_id=principal.subject,
             expert_id=expert_id,
-            runtime_ref=None,
+            runtime_ref=native_session_id,
             status="active",
             created_at=now,
             updated_at=now,
@@ -146,3 +162,28 @@ class SessionBindingService:
         if ws is None:
             raise SessionBindingError("workspace not found", status_code=404)
         return ws
+
+    def ensure_native_session(
+        self,
+        binding: SessionBinding,
+        native_user_id: str,
+        agentscope_client: AgentScopeClient,
+    ) -> str:
+        """Ensure workspace ``runtime_ref`` holds an AgentScope session id."""
+        if not binding.workspace_id:
+            raise SessionBindingError("session missing workspace", status_code=500)
+        ws = self.get_workspace_binding(binding.workspace_id)
+        if ws.runtime_ref:
+            return ws.runtime_ref
+        native_session_id = agentscope_client.create_session(
+            native_user_id,
+            binding.agent_id,
+            workspace_id=binding.workspace_id,
+        )
+        updated = self._store.set_workspace_runtime_ref(
+            binding.workspace_id,
+            native_session_id,
+        )
+        if updated is None:
+            raise SessionBindingError("workspace not found", status_code=404)
+        return native_session_id
