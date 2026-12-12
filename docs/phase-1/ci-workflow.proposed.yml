@@ -1,3 +1,5 @@
+# Apply as `.github/workflows/ci.yml` with an account that has `workflow` OAuth scope.
+# Proposed during PRD-00 V1.1 closeout: Console job + OpenAPI check.
 name: ci
 
 on:
@@ -36,6 +38,9 @@ jobs:
 
       - name: Ruff format
         run: ruff format --check packages/python/src tests
+
+      - name: OpenAPI contract check
+        run: python scripts/check_openapi.py
 
       - name: Unit tests
         run: python -m pytest tests/unit
