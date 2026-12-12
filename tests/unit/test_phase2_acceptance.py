@@ -151,6 +151,26 @@ def test_secrets_are_rejected() -> None:
     with pytest.raises(SecretDetectedError) as err:
         service.create_draft(nested_path, sample_files(), "alice")
     assert any("url_credentials" in issue for issue in err.value.issues)
+    glued = sample_manifest()
+    glued["description"] = "https://example.comhttps://user:pass@evil.example/"
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(glued, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
+    deep = sample_manifest()
+    deep["description"] = (
+        "https://a.example/?n=https://b.example/?n=https://c.example/"
+        "?n=https://d.example/?n=https://e.example/?n=https://user:pass@z.example/"
+    )
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(deep, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
+    encoded_slash = sample_manifest()
+    encoded_slash["description"] = (
+        "https://example.com/%2F%2Fuser%3Apass%40evil.example/"
+    )
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(encoded_slash, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
 
 
 def test_build_schema_checks_raw_manifest() -> None:

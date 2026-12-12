@@ -31,7 +31,9 @@ floating `main` or `latest`.
 - `build` schema-validates the raw mapping before parse, matching import.
 - URL password detection applies to every scheme (`postgres://`,
   `redis://`, `ssh://`, `git+https://`); username-only URLs are allowed.
-- Nested credential URLs in path or query values are rejected.
+- Nested credential URLs in path or query values are rejected, including
+  glued hosts, protocol-relative `//user:pass@`, and repeatedly encoded
+  forms, without a fail-open recursion cap.
 
 ### Added
 

@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
-from urllib.parse import ParseResult, parse_qsl, unquote, urlparse
+from urllib.parse import unquote
 
 from agentscope_extensions.exceptions import SecretDetectedError
 
@@ -29,7 +29,19 @@ FORBIDDEN_VALUE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-URL_PATTERN = re.compile(r"[a-z][a-z0-9+.-]*://[^\s]+", re.IGNORECASE)
+# Matches scheme://user:password@host and protocol-relative //user:password@host.
+USERINFO_PASSWORD_PATTERN = re.compile(
+    r"(?:[a-z][a-z0-9+.-]*:)?//[^\s/]*:[^\s/]*@",
+    re.IGNORECASE,
+)
+QUERY_CREDENTIAL_PATTERN = re.compile(
+    r"[?&]("
+    r"api[_-]?key|apikey|oauth|client_secret|access_token|refresh_token|"
+    r"auth_token|private_key|secret|password|passwd|mcp_password|"
+    r"credential|authorization|session_history"
+    r")=",
+    re.IGNORECASE,
+)
 
 FORBIDDEN_FILENAME_PATTERN = re.compile(
     r"(^|/)("
@@ -66,48 +78,24 @@ class SecretFinding:
     kind: str
 
 
-def _userinfo_has_password(parsed: ParseResult) -> bool:
-    if parsed.password:
-        return True
-    if "@" not in parsed.netloc:
-        return False
-    userinfo = unquote(parsed.netloc.rsplit("@", 1)[0])
-    return ":" in userinfo
-
-
-def _parse_url(candidate: str) -> ParseResult | None:
-    try:
-        return urlparse(candidate)
-    except ValueError:
-        return None
-
-
-def _contains_url_credentials(text: str, *, depth: int = 0) -> bool:
-    if not text or depth > 4:
-        return False
+def _unfold_encodings(text: str) -> list[str]:
     variants = [text]
-    decoded = unquote(text)
-    if decoded != text:
-        variants.append(decoded)
-    for raw in variants:
-        for match in URL_PATTERN.finditer(raw):
-            candidate = match.group(0).rstrip(".,);]")
-            parsed = _parse_url(candidate)
-            if parsed is None:
-                continue
-            if _userinfo_has_password(parsed):
-                return True
-            decoded_parsed = _parse_url(unquote(candidate))
-            if decoded_parsed is not None and _userinfo_has_password(decoded_parsed):
-                return True
-            for part in (parsed.path, parsed.params, parsed.query, parsed.fragment):
-                if part and _contains_url_credentials(part, depth=depth + 1):
-                    return True
-            for key, val in parse_qsl(parsed.query, keep_blank_values=True):
-                if FORBIDDEN_KEY_PATTERN.search(unquote(key)):
-                    return True
-                if val and _contains_url_credentials(unquote(val), depth=depth + 1):
-                    return True
+    current = text
+    for _ in range(8):
+        nxt = unquote(current)
+        if nxt == current:
+            break
+        variants.append(nxt)
+        current = nxt
+    return variants
+
+
+def _contains_url_credentials(text: str) -> bool:
+    for variant in _unfold_encodings(text):
+        if USERINFO_PASSWORD_PATTERN.search(variant):
+            return True
+        if QUERY_CREDENTIAL_PATTERN.search(variant):
+            return True
     return False
 
 
