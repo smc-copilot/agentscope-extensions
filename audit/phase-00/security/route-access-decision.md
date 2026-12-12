@@ -1,5 +1,9 @@
 # Route access decision (P00-09)
 
+> **V1.1 correction:** authoritative policy is
+> `deliverables/phase-00/route-access-decision.md`. Extension does **not**
+> re-verify Casdoor JWT; it consumes a trusted principal then calls native APIs.
+
 - Date: 2026-12-12
 - AgentScope commit: `64e1ac65338a71e6f115461d03938d3eca522dbf`
 - Inventory: `unauthenticated-route-inventory.csv` (127 routes)

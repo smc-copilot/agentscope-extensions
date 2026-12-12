@@ -1,0 +1,31 @@
+{
+  "prd": "PRD-00 V1.1",
+  "captured_at": "2026-12-12",
+  "extension_head_base": "ceddf68a9b0401bb129379c0bfcbc9840fcd3dfb",
+  "agentscope_head": "64e1ac65338a71e6f115461d03938d3eca522dbf",
+  "agentscope_version": "2.0.14dev",
+  "production_candidate": {
+    "tag": "v2.0.13",
+    "commit": "2a736ad65c8be91f59717bb6093af0d8f7633a98"
+  },
+  "verdict": "PASS_WITH_LIMITATIONS",
+  "items": [
+    {"id": "P00-01", "verdict": "PASS", "evidence": ["extension-repository-baseline.md"]},
+    {"id": "P00-02", "verdict": "PASS_WITH_LIMITATIONS", "evidence": ["ci-gap-report.md", "../../.github/workflows/ci.yml"]},
+    {"id": "P00-03", "verdict": "PASS_WITH_LIMITATIONS", "evidence": ["agentscope-version-matrix.md"]},
+    {"id": "P00-04", "verdict": "PASS_WITH_LIMITATIONS", "evidence": ["agentscope-agent-api-contract.md"]},
+    {"id": "P00-05", "verdict": "PASS_WITH_LIMITATIONS", "evidence": ["existing-casdoor-auth-integration.md"]},
+    {"id": "P00-06", "verdict": "PASS", "evidence": ["trusted-identity-context-contract.md", "tests/unit/test_auth.py"]},
+    {"id": "P00-07", "verdict": "PASS", "evidence": ["tests/unit/test_auth.py"]},
+    {"id": "P00-08", "verdict": "PASS", "evidence": ["route-access-matrix.csv", "route-access-decision.md"]},
+    {"id": "P00-09", "verdict": "PASS", "evidence": ["known-issues-impact.md"]},
+    {"id": "P00-10", "verdict": "PASS", "evidence": ["phase-1-acceptance-input.md"]},
+    {"id": "P00-11", "verdict": "PASS", "evidence": ["extension-repository-baseline.md"]},
+    {"id": "P00-12", "verdict": "PASS", "evidence": ["evidence/"]}
+  ],
+  "limitations": [
+    "AgentScope source has no Casdoor integration; deploy forwarder unverified",
+    "Live AgentScope HTTP contract tests not executed",
+    "Upstream ahead/behind vs agentscope-ai/agentscope not re-measured without remote"
+  ]
+}

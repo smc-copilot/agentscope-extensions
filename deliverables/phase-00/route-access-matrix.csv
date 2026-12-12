@@ -1,0 +1,10 @@
+method,path,router_file,auth_dependency,gateway,resource_id,allowed_roles_intent,unauthorized_behavior,decision,phase1_relevance
+GET,/agent/schema,_agent.py,none,must_not_public,n/a,any_behind_gate,open_if_exposed,GATEWAY_BLOCK,schema_legacy
+GET,/agent/schema/v2,_agent.py,none,must_not_public,n/a,any_behind_gate,open_if_exposed,GATEWAY_BLOCK,schema_v2
+GET,/agent/,_agent.py,x_user_id_header,private_only,n/a,verified_subject,spoofable_without_gateway,EXT_PROXY,list_bind_health
+POST,/agent/,_agent.py,x_user_id_header,private_only,n/a,verified_subject,spoofable_without_gateway,EXT_PROXY,create_agent
+PATCH,/agent/{agent_id},_agent.py,x_user_id_header+access,private_only,agent_id,owner_or_share,403/404,EXT_PROXY,not_used_phase1
+DELETE,/agent/{agent_id},_agent.py,x_user_id_header+access,private_only,agent_id,owner_or_share,403/404,EXT_PROXY,orphan_cleanup
+GET,/chat/:agentId?/:sessionId?/:memberId?,web_ui_App.tsx,none_in_source,same_auth_as_deploy,agentId,expert_dev_admin_only,open_if_exposed,NATIVE_UI_GATE,debug_jump
+GET,/health,app,none,internal,n/a,orchestrator,open,ALLOW_INTERNAL,probe
+SUMMARY,other_~120_routes,see_audit_v1_inventory,mostly_x_user_id_or_none,private_only,varies,deploy_dependent,spoofable_without_gateway,GATEWAY_BLOCK,out_of_phase1_product

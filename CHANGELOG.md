@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/)
 (PEP 440 compatible).
 
+## [0.3.2] - 2026-12-12
+
+### Added
+
+- PRD-00 V1.1 Stage 0 closeout under `deliverables/phase-00/`.
+- OpenAPI check script (`scripts/check_openapi.py`); Console+OpenAPI CI proposed
+  in `docs/phase-1/ci-workflow.proposed.yml` (workflow file push needs
+  `workflow` OAuth scope).
+- `audit/phase-00/SUPERSEDED.md` pointing V1.0 adapter/Casdoor-in-Extension
+  gates to the V1.1 pack.
+
 ## [0.3.1] - 2026-12-12
 
 ### Changed

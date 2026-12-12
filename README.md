@@ -8,10 +8,11 @@ native identity**; this repo consumes a trusted principal and authorizes Expert 
 The AgentScope fork (`smc-copilot/agentscope`) stays a clean upstream mirror
 plus minimum core patches. Business code does not go there.
 
-**Status:** Phase 1 Expert management (CRUD API + Console) on this branch.
-Default local auth is Mock JWT (`ASEXT_AUTH_MODE=mock`). Production path is
-`ASEXT_AUTH_MODE=forwarded` (AgentScope-forwarded identity). Historical P0–P3
-adapter source remains unlocated; Phase 1 is green-field against the Phase 0 API baseline.
+**Status:** Phase 1 Expert management is on `main`. Default local auth is Mock
+JWT (`ASEXT_AUTH_MODE=mock`). Production path is `ASEXT_AUTH_MODE=forwarded`
+(AgentScope-forwarded identity). Phase 0 V1.1 closeout lives in
+`deliverables/phase-00/` (no historical Adapter migration gate; no Extension
+Casdoor stack).
 
 ## Layout
 
@@ -21,6 +22,7 @@ packages/console/                            # Expert Console (Vite + React)
 packages/contracts/openapi/                  # Expert API OpenAPI
 docs/phase-1/expert-console.md               # Runbook and acceptance map
 docs/phase-1/identity-boundary.md            # Native vs Extension identity split
+deliverables/phase-00/                       # PRD-00 V1.1 Stage 0 pack
 ```
 
 ## AgentScope baseline

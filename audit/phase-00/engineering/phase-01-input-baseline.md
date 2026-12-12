@@ -49,19 +49,19 @@ Exact URL template depends on deployment mount prefix (often `/agentscope`).
 Native UI must sit behind Casdoor; ordinary employees blocked
 (stage baseline V1.2 §7.1).
 
-### 1.5 Casdoor minimum trust boundary
+### 1.5 Identity trust boundary (corrected under PRD-00 V1.1)
 
 | Requirement | Phase 1 |
 | --- | --- |
-| OIDC / SSO | Required |
-| Verify JWT `iss`, `aud`, `exp`, `nbf`, `sub` | Required |
-| Roles: platform admin + expert developer | Required |
+| Casdoor OIDC / JWT authenticity | **AgentScope native / gateway** (not Extension) |
+| Extension consumes trusted principal | Required (`forwarded` or test `mock`) |
+| Roles: platform admin + expert developer | Required (Expert authz) |
 | Expert CRUD role check | Required |
 | External `X-User-ID` overrides verified identity | **Forbidden** |
 | Redis auth epoch / 1s revoke SLA | Deferred to stage 2 |
 
-Attach real HTTP auth via gateway and/or `create_app(extra_middlewares=...)`.
-Never rely on raw `X-User-ID` as authentication.
+See `deliverables/phase-00/trusted-identity-context-contract.md`.
+Never rely on raw client `X-User-ID` as authentication.
 
 ### 1.6 Frontend
 

@@ -1,4 +1,9 @@
-# Phase 0 audit deliverables (PRD-00 V1.0)
+# Phase 0 audit deliverables (PRD-00 V1.0) — SUPERSEDED
+
+> **Superseded by** [`deliverables/phase-00/`](../../deliverables/phase-00/)
+> for **PRD-00 V1.1**. See [`SUPERSEDED.md`](./SUPERSEDED.md). Keep this tree
+> for historical evidence only; do not use V1.0 adapter gates or
+> “Extension verifies Casdoor JWT” wording for acceptance.
 
 - Date: 2026-12-12
 - PRD: `PRD-00 AgentScope 扩展仓库初始化、现有代码审计与迁移 V1.0`
