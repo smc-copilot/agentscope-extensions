@@ -1,0 +1,89 @@
+"""FastAPI application factory for Phase 1 Expert API."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from agentscope_extensions.adapters.agentscope.client import AgentScopeClient
+from agentscope_extensions.api.routes_auth import router as auth_router
+from agentscope_extensions.api.routes_experts import router as experts_router
+from agentscope_extensions.api.routes_taxonomies import router as taxonomies_router
+from agentscope_extensions.auth.verifiers import JwtVerifier, build_verifier
+from agentscope_extensions.config import Settings, get_settings
+from agentscope_extensions.experts.db import connect, migrate
+from agentscope_extensions.experts.service import ExpertService
+from agentscope_extensions.experts.store import ExpertStore
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    jwt_verifier: JwtVerifier | None = None,
+    agentscope_client: AgentScopeClient | None = None,
+    sqlite_path: Path | None = None,
+) -> FastAPI:
+    settings = settings or get_settings()
+    db_path = sqlite_path or settings.sqlite_path
+    conn = connect(db_path)
+    migrate(conn)
+    store = ExpertStore(conn)
+    as_client = agentscope_client or AgentScopeClient(
+        settings.agentscope_base_url,
+        timeout=settings.agentscope_timeout_seconds,
+    )
+    verifier = jwt_verifier or build_verifier(settings)
+    owns_client = agentscope_client is None
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        if owns_client:
+            as_client.close()
+        conn.close()
+
+    app = FastAPI(
+        title="AgentScope Extensions Expert API",
+        version="0.3.0",
+        description="Phase 1 expert management API",
+        lifespan=lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    app.state.settings = settings
+    app.state.db = conn
+    app.state.jwt_verifier = verifier
+    app.state.agentscope_client = as_client
+    app.state.expert_service = ExpertService(store, as_client, settings)
+
+    app.include_router(auth_router)
+    app.include_router(experts_router)
+    app.include_router(taxonomies_router)
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    return app
+
+
+def main() -> None:
+    import uvicorn
+
+    uvicorn.run(
+        "agentscope_extensions.api.app:create_app",
+        factory=True,
+        host="0.0.0.0",
+        port=8080,
+        reload=False,
+    )
