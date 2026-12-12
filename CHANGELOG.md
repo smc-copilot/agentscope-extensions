@@ -34,6 +34,9 @@ floating `main` or `latest`.
 - Nested credential URLs in path or query values are rejected, including
   glued hosts, protocol-relative `//user:pass@`, and repeatedly encoded
   forms, without a fail-open recursion cap.
+- Query parameter names are matched with the same secret-key pattern as
+  manifest keys; file bodies are scanned for scheme-relative URLs;
+  over-encoded values fail closed.
 
 ### Added
 

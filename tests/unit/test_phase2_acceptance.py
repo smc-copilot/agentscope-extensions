@@ -171,6 +171,24 @@ def test_secrets_are_rejected() -> None:
     with pytest.raises(SecretDetectedError) as err:
         service.create_draft(encoded_slash, sample_files(), "alice")
     assert any("url_credentials" in issue for issue in err.value.issues)
+    slash_password = sample_manifest()
+    slash_password["description"] = "https://user%3Ap%2Fss@example.com/"
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(slash_password, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
+    for query_name in ("secret_key", "db_password", "x-api-key"):
+        query_name_url = sample_manifest()
+        query_name_url["source"]["repository"] = (
+            f"https://example.com/repo?{query_name}=hidden"
+        )
+        with pytest.raises(SecretDetectedError) as err:
+            service.create_draft(query_name_url, sample_files(), "alice")
+        assert any("url_credentials" in issue for issue in err.value.issues)
+    relative_files = sample_files()
+    relative_files["sops/intake.md"] = b"endpoint //user:pass@db.internal:5432\n"
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(sample_manifest(), relative_files, "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
 
 
 def test_build_schema_checks_raw_manifest() -> None:

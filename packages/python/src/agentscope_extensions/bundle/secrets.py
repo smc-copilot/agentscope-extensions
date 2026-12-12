@@ -30,18 +30,13 @@ FORBIDDEN_VALUE_PATTERN = re.compile(
 )
 
 # Matches scheme://user:password@host and protocol-relative //user:password@host.
+# Password may contain '/' or space after decoding (user%3Ap%2Fss@host).
 USERINFO_PASSWORD_PATTERN = re.compile(
-    r"(?:[a-z][a-z0-9+.-]*:)?//[^\s/]*:[^\s/]*@",
+    r"(?:[a-z][a-z0-9+.-]*:)?//[^\s/@]*:[^@]*@",
     re.IGNORECASE,
 )
-QUERY_CREDENTIAL_PATTERN = re.compile(
-    r"[?&]("
-    r"api[_-]?key|apikey|oauth|client_secret|access_token|refresh_token|"
-    r"auth_token|private_key|secret|password|passwd|mcp_password|"
-    r"credential|authorization|session_history"
-    r")=",
-    re.IGNORECASE,
-)
+QUERY_PAIR_PATTERN = re.compile(r"[?&]([^=&#\s]+)=", re.IGNORECASE)
+MAX_UNQUOTE_ROUNDS = 32
 
 FORBIDDEN_FILENAME_PATTERN = re.compile(
     r"(^|/)("
@@ -78,23 +73,33 @@ class SecretFinding:
     kind: str
 
 
-def _unfold_encodings(text: str) -> list[str]:
+def _unfold_encodings(text: str) -> tuple[list[str], bool]:
     variants = [text]
     current = text
-    for _ in range(8):
+    for _ in range(MAX_UNQUOTE_ROUNDS):
         nxt = unquote(current)
         if nxt == current:
-            break
+            return variants, False
         variants.append(nxt)
         current = nxt
-    return variants
+    return variants, True
+
+
+def _query_has_secret_key(text: str) -> bool:
+    for match in QUERY_PAIR_PATTERN.finditer(text):
+        if FORBIDDEN_KEY_PATTERN.search(unquote(match.group(1))):
+            return True
+    return False
 
 
 def _contains_url_credentials(text: str) -> bool:
-    for variant in _unfold_encodings(text):
+    variants, truncated = _unfold_encodings(text)
+    if truncated:
+        return True
+    for variant in variants:
         if USERINFO_PASSWORD_PATTERN.search(variant):
             return True
-        if QUERY_CREDENTIAL_PATTERN.search(variant):
+        if _query_has_secret_key(variant):
             return True
     return False
 
@@ -176,10 +181,7 @@ def scan_bundle_payload(
             findings.append(
                 SecretFinding(location=f"files.{path}", kind="secret_value")
             )
-        for line in text.splitlines():
-            stripped = line.strip()
-            if "://" in stripped:
-                _scan_url(stripped, f"files.{path}", findings)
+        _scan_url(text, f"files.{path}", findings)
         if path.lower().endswith("memory.md"):
             findings.append(
                 SecretFinding(location=f"files.{path}", kind="personal_memory")
