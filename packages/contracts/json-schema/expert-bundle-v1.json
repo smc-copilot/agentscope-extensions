@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/smc-copilot/agentscope-extensions/schemas/expert-bundle-v1.json",
+  "title": "ExpertBundle",
+  "description": "Versioned enterprise expert asset (development plan V1.0 §8.2 P2-A).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "expert_id",
+    "expert_version",
+    "name",
+    "agentscope",
+    "source",
+    "files",
+    "created_at"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "expert_id": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+    "expert_version": { "type": "string", "minLength": 1, "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([.-][a-zA-Z0-9]+)*$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "description": { "type": "string", "maxLength": 4000 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "agentscope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["compatible"],
+      "properties": {
+        "compatible": {
+          "type": "string",
+          "minLength": 1,
+          "description": "PEP 440 specifier against a verified AgentScope tag, e.g. ==2.0.13"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit"],
+      "properties": {
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" },
+        "tag": { "type": "string", "minLength": 1 },
+        "repository": { "type": "string", "minLength": 1 }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/file_entry" }
+    },
+    "skills": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/skill_ref" }
+    },
+    "mcp": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/mcp_ref" }
+    },
+    "knowledge": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/knowledge_ref" }
+    },
+    "sub_experts": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/sub_expert_ref" }
+    },
+    "sops": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/sop_ref" }
+    },
+    "sandbox": { "$ref": "#/$defs/sandbox_ref" },
+    "model_routes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/model_route_ref" }
+    },
+    "evaluation": { "$ref": "#/$defs/evaluation_ref" },
+    "signature": { "$ref": "#/$defs/signature" }
+  },
+  "$defs": {
+    "file_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "size"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^(?!/)(?!.*\\\\)(?!.*\\.\\.)[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
+        },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "size": { "type": "integer", "minimum": 0 },
+        "media_type": { "type": "string", "minLength": 1 }
+      }
+    },
+    "skill_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skill_id", "version", "sha256", "source", "mount_mode"],
+      "properties": {
+        "skill_id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "source": { "type": "string", "minLength": 1 },
+        "mount_mode": { "type": "string", "enum": ["readonly"] },
+        "compatibility": { "type": "string" },
+        "required": { "type": "boolean", "default": true }
+      }
+    },
+    "mcp_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mcp_id", "version", "transport", "endpoint_ref"],
+      "properties": {
+        "mcp_id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "transport": { "type": "string", "enum": ["stdio", "http", "sse"] },
+        "endpoint_ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Catalog key for the MCP server definition. Must not embed credentials."
+        },
+        "tool_allowlist": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "required": { "type": "boolean", "default": true }
+      }
+    },
+    "knowledge_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["partition_id", "rule_version"],
+      "properties": {
+        "partition_id": { "type": "string", "minLength": 1 },
+        "rule_version": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean", "default": true }
+      }
+    },
+    "sub_expert_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expert_id", "version"],
+      "properties": {
+        "expert_id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean", "default": true }
+      }
+    },
+    "sop_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sop_id", "version", "sha256", "path"],
+      "properties": {
+        "sop_id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "path": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean", "default": true }
+      }
+    },
+    "sandbox_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "digest"],
+      "properties": {
+        "image": { "type": "string", "minLength": 1 },
+        "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "required": { "type": "boolean", "default": true }
+      }
+    },
+    "model_route_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["route_id", "version"],
+      "properties": {
+        "route_id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean", "default": true }
+      }
+    },
+    "evaluation_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "report_sha256", "dataset_version", "gate_status"],
+      "properties": {
+        "evidence_id": { "type": "string", "minLength": 1 },
+        "report_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "dataset_version": { "type": "string", "minLength": 1 },
+        "gate_status": { "type": "string", "enum": ["passed", "failed", "not_run"] }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "key_id",
+        "signature",
+        "signed_at",
+        "signed_payload_sha256"
+      ],
+      "properties": {
+        "algorithm": { "const": "ed25519" },
+        "key_id": { "type": "string", "minLength": 1 },
+        "signature": { "type": "string", "minLength": 1 },
+        "signed_at": { "type": "string", "format": "date-time" },
+        "signed_payload_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    }
+  }
+}

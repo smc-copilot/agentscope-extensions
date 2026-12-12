@@ -1,21 +1,26 @@
 """Enterprise extensions for AgentScope.
 
-This package is an engineering skeleton. Business modules (identity,
-authorization, adapters, assembly, invocation, and so on) are
-intentionally absent until Phase 0 locates existing adapter source.
-Do not invent replacements for unlocated modules.
+Phase 2 implements expert asset management (bundle, dependency
+governance, release, saga install, evaluation gate) without modifying
+AgentScope core. Phase 1 runtime modules and Phase 3 Console are out of
+scope here. Historical adapter source was not located; this package is a
+new implementation authorized for expert management only.
 """
 
 from __future__ import annotations
+
+from agentscope_extensions.expert import ExpertManagement, create_expert_management
 
 __all__ = [
     "__version__",
     "AGENTSCOPE_PRODUCTION_CANDIDATE",
     "AGENTSCOPE_PRODUCTION_CANDIDATE_COMMIT",
     "AGENTSCOPE_TRACKING_VERSION",
+    "ExpertManagement",
+    "create_expert_management",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 # Upstream official tag used as the production candidate core.
 AGENTSCOPE_PRODUCTION_CANDIDATE = "2.0.13"

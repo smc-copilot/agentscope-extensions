@@ -42,9 +42,26 @@ accepted as the V1.1 AgentScope enterprise adapter source.
 | 1029 tests exist and have been executed | **Unlocated** |
 | P0–P3 already implemented | **Unlocated** |
 
-## Follow-up (not this PR)
+## Second search (2026-12-12, expert-management work)
 
-1. Obtain the source repository / branch / commit from the project owner.
-2. Re-run module mapping and execute tests from that commit (P0-03, P0-04).
-3. Until then, Phase 0 remains `PARTIAL / BLOCKED`. Phase 1 must not start
-   on invented replacements.
+Repeated before implementing Phase 2, per plan §6.3. Still **not located**.
+
+| Target | Method | Result |
+| --- | --- | --- |
+| `user/org:smc-copilot` `ExpertBundle`, `expert_bundle`, `agentscope_extensions` | GitHub code search | `total_count: 0`, some queries `incomplete_results: true` |
+| `smc-copilot/agentscope` branches | `list_branches` | Only `main` (`64e1ac6533`). No extension package. |
+| `user:smc-copilot fork:true` repositories | Repository search | 19 repos. Forks include `agentscope`, `octop`, `skillhub`, `casdoor`, `WeKnora`, `nocobase`, `skyvern`, `hermes-registry`, `mayfly-go`. None is an AgentScope ExpertBundle tree. |
+| `loudon84/*` (`dgo-hub`, `agent-teams`) | Code search for ExpertBundle | Zero hits; not treated as the missing adapter. |
+| `agentscope-deployment` | Repo lookup | Not found. |
+
+Related trees (`octop`, `skillhub`, `octop-docker-runtime-adapter`) were inspected at tree/README level again and are still **not** the V1.1 enterprise adapter.
+
+## Follow-up
+
+1. Historical adapter source, 43-module map, and 1029 tests remain **unlocated**.
+2. The project owner authorized implementing expert-management (plan §8)
+   in this repository without waiting for that source. That implementation
+   is a new codebase; it is not a migration (ADR 0002).
+3. Phase 0 stays `PARTIAL` for historical-asset audit. Phase 1 identity /
+   isolation / invocation is still not started. Phase 3 Console is not
+   started.

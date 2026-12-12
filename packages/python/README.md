@@ -1,13 +1,17 @@
 # `agentscope-extensions` Python package
 
-This is the only package implemented in Phase 0 / repository initialization.
-
 - Import name: `agentscope_extensions`
 - Distribution name: `agentscope-extensions`
 - Source: `packages/python/src/agentscope_extensions/`
 - Install from the repository root: `pip install -e ".[dev]"`
 
-Business modules listed in the development plan (`app`, `adapters`,
-`identity`, and so on) are **not** created here. They land only after
-existing adapter source is located and migrated, or after a written
-from-scratch approval.
+## Implemented
+
+Phase 2 expert asset management (`bundle`, `release`, `evaluation`) with
+in-memory backends. See `docs/phase-2/expert-management.md`.
+
+## Not in this package
+
+- Phase 1 identity, workspace isolation, invocation, metering
+- Phase 3 Expert Console (`packages/console`)
+- Live DeepEval / Promptfoo / Langfuse / WeKnora clients

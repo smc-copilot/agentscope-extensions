@@ -16,16 +16,30 @@ floating `main` or `latest`.
 
 ### Added
 
+- Expert asset management (P2-A/B/C/D, plan §8): ExpertBundle schema,
+  YAML import/export, Ed25519 signing, secret rejection, dependency
+  locking, release approval and audit, install saga (retry/compensation),
+  rollback of configuration and dependency refs, evaluation gate with
+  evidence bound to the released version. In-memory backends only.
+- `packages/contracts/json-schema/expert-bundle-v1.json`.
+- Package version `0.2.0`.
+
+### Notes
+
+- Historical adapter source is still not located; Phase 2 is a new
+  implementation (ADR 0002).
+- DeepEval, Promptfoo, Langfuse, WeKnora, PostgreSQL, and object storage
+  were not executed.
+
+## [0.1.0]
+
+### Added
+
 - Repository engineering skeleton (REP-01–REP-09 / P0-01): installable
   `agentscope-extensions` package, pytest layout, Ruff and pre-commit,
   pull-request CI, changelog, contributing rules, and `docs/adr/`.
 - Declared AgentScope production candidate: official tag `v2.0.13`
   (`2a736ad65c8be91f59717bb6093af0d8f7633a98`). `2.0.14dev` is tracking only.
-
-### Notes
-
-- No business modules yet. Existing adapter source is not located; see
-  `docs/phase-0/existing-adapter-location.md`.
 
 ## Versioning policy
 
