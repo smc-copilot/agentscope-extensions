@@ -39,6 +39,27 @@ def _required(item: dict[str, Any], default: bool = True) -> bool:
     return _as_bool(item["required"], field="required")
 
 
+def _as_object_list(value: Any, *, field: str) -> list[dict[str, Any]]:
+    if value is None:
+        return []
+    if isinstance(value, str) or not isinstance(value, list | tuple):
+        raise ValueError(f"{field} must be a list of objects")
+    items: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError(f"{field} items must be objects")
+        items.append(item)
+    return items
+
+
+def _as_str_tuple(value: Any, *, field: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, str) or not isinstance(value, list | tuple):
+        raise ValueError(f"{field} must be a list of strings")
+    return tuple(str(item) for item in value)
+
+
 def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
     sandbox_raw = data.get("sandbox")
     evaluation_raw = data.get("evaluation")
@@ -65,7 +86,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
                 size=int(item["size"]),
                 media_type=item.get("media_type"),
             )
-            for item in data.get("files") or []
+            for item in _as_object_list(data.get("files"), field="files")
         ),
         skills=tuple(
             SkillRef(
@@ -77,7 +98,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
                 compatibility=item.get("compatibility"),
                 required=_required(item),
             )
-            for item in data.get("skills") or []
+            for item in _as_object_list(data.get("skills"), field="skills")
         ),
         mcp=tuple(
             MCPRef(
@@ -85,10 +106,12 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
                 version=str(item["version"]),
                 transport=str(item["transport"]),
                 endpoint_ref=str(item["endpoint_ref"]),
-                tool_allowlist=tuple(item.get("tool_allowlist") or ()),
+                tool_allowlist=_as_str_tuple(
+                    item.get("tool_allowlist"), field="tool_allowlist"
+                ),
                 required=_required(item),
             )
-            for item in data.get("mcp") or []
+            for item in _as_object_list(data.get("mcp"), field="mcp")
         ),
         knowledge=tuple(
             KnowledgeRef(
@@ -96,7 +119,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
                 rule_version=str(item["rule_version"]),
                 required=_required(item),
             )
-            for item in data.get("knowledge") or []
+            for item in _as_object_list(data.get("knowledge"), field="knowledge")
         ),
         sub_experts=tuple(
             SubExpertRef(
@@ -104,7 +127,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
                 version=str(item["version"]),
                 required=_required(item),
             )
-            for item in data.get("sub_experts") or []
+            for item in _as_object_list(data.get("sub_experts"), field="sub_experts")
         ),
         sops=tuple(
             SOPRef(
@@ -114,7 +137,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
                 path=str(item["path"]),
                 required=_required(item),
             )
-            for item in data.get("sops") or []
+            for item in _as_object_list(data.get("sops"), field="sops")
         ),
         sandbox=(
             None
@@ -131,7 +154,7 @@ def bundle_from_dict(data: dict[str, Any]) -> ExpertBundle:
                 version=str(item["version"]),
                 required=_required(item),
             )
-            for item in data.get("model_routes") or []
+            for item in _as_object_list(data.get("model_routes"), field="model_routes")
         ),
         evaluation=(
             None

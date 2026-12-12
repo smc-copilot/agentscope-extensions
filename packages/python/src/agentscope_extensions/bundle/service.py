@@ -7,13 +7,18 @@ from dataclasses import replace
 
 from agentscope_extensions.bundle.archive import export_archive, load_archive
 from agentscope_extensions.bundle.files import file_entry_for
-from agentscope_extensions.bundle.models import BundlePackage, FileEntry
+from agentscope_extensions.bundle.models import (
+    BundlePackage,
+    ExpertBundle,
+    FileEntry,
+)
 from agentscope_extensions.bundle.parse import bundle_from_dict
 from agentscope_extensions.bundle.schema import validate_schema
 from agentscope_extensions.bundle.secrets import assert_no_secrets
 from agentscope_extensions.bundle.signing import Ed25519Signer, SignatureVerifier
 from agentscope_extensions.bundle.validate import ValidationReport, validate_package
 from agentscope_extensions.clock import Clock, isoformat_utc, utcnow
+from agentscope_extensions.exceptions import BundleValidationError
 
 
 class BundleService:
@@ -42,7 +47,8 @@ class BundleService:
         data = copy.deepcopy(manifest)
         data["files"] = [_file_dict(entry) for entry in entries]
         data.setdefault("created_at", isoformat_utc(self.clock()))
-        bundle = bundle_from_dict(data)
+        validate_schema(data)
+        bundle = _parse_manifest(data)
         return BundlePackage(
             bundle=bundle,
             files=dict(files),
@@ -93,12 +99,22 @@ class BundleService:
         assert_no_secrets(snapshot, files)
         validate_schema(snapshot)
         package = BundlePackage(
-            bundle=bundle_from_dict(snapshot),
+            bundle=_parse_manifest(snapshot),
             files=files,
             source_manifest=snapshot,
         )
         self.validate(package, require_signature=require_signature)
         return package
+
+
+def _parse_manifest(data: dict) -> ExpertBundle:
+    try:
+        return bundle_from_dict(data)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise BundleValidationError(
+            "ExpertBundle parse failed",
+            issues=[str(exc)],
+        ) from exc
 
 
 def _file_dict(entry: FileEntry) -> dict:

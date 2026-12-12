@@ -10,6 +10,7 @@ from tests.unit.expert_fixtures import populated_catalog, sample_files, sample_m
 from agentscope_extensions.bundle.models import BundlePackage
 from agentscope_extensions.evaluation.adapters import LocalEvaluationAdapter
 from agentscope_extensions.exceptions import (
+    BundleValidationError,
     DependencyError,
     EvaluationGateError,
     ReleaseStateError,
@@ -124,6 +125,32 @@ def test_secrets_are_rejected() -> None:
     with pytest.raises(SecretDetectedError) as err:
         service.create_draft(encoded_host, sample_files(), "alice")
     assert any("url_credentials" in issue for issue in err.value.issues)
+    for url in (
+        "postgres://user:pass@localhost/db",
+        "redis://:secret@localhost:6379/0",
+        "ssh://git:token@github.com/org/repo.git",
+        "git+https://user:pass@github.com/org/repo.git",
+    ):
+        embedded = sample_manifest()
+        embedded["description"] = f"connect {url}"
+        with pytest.raises(SecretDetectedError) as err:
+            service.create_draft(embedded, sample_files(), "alice")
+        assert any("url_credentials" in issue for issue in err.value.issues)
+    user_only = sample_manifest()
+    user_only["description"] = "docs at https://user@example.com/readme"
+    service.create_draft(user_only, sample_files(), "alice")
+
+
+def test_build_schema_checks_raw_manifest() -> None:
+    service = _ready_service()
+    extra = sample_manifest()
+    extra["not_a_field"] = "dropped-if-parsed-first"
+    with pytest.raises(BundleValidationError, match="schema validation"):
+        service.create_draft(extra, sample_files(), "alice")
+    coerced = sample_manifest()
+    coerced["mcp"][0]["tool_allowlist"] = "search_orders"
+    with pytest.raises(BundleValidationError, match="schema validation"):
+        service.create_draft(coerced, sample_files(), "alice")
 
 
 def test_missing_or_revoked_resources_block_release() -> None:

@@ -28,6 +28,9 @@ floating `main` or `latest`.
 - URL credential scans percent-decode userinfo before deciding.
 - Package validation always checks the parsed bundle artifact, not a
   caller-owned source mapping.
+- `build` schema-validates the raw mapping before parse, matching import.
+- URL password detection applies to every scheme (`postgres://`,
+  `redis://`, `ssh://`, `git+https://`); username-only URLs are allowed.
 
 ### Added
 
