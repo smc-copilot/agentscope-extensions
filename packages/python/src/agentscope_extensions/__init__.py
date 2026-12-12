@@ -1,9 +1,8 @@
 """Enterprise extensions for AgentScope.
 
-This package is an engineering skeleton. Business modules (identity,
-authorization, adapters, assembly, invocation, and so on) are
-intentionally absent until Phase 0 locates existing adapter source.
-Do not invent replacements for unlocated modules.
+Phase 1 delivers Expert CRUD (consuming AgentScope trusted identity),
+a minimal AgentScope HTTP adapter, and the Expert Console under
+``packages/console``.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ __all__ = [
     "AGENTSCOPE_TRACKING_VERSION",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.3.1"
 
 # Upstream official tag used as the production candidate core.
 AGENTSCOPE_PRODUCTION_CANDIDATE = "2.0.13"

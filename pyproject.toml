@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentscope-extensions"
-version = "0.1.0"
+version = "0.3.1"
 description = "Enterprise extensions for AgentScope: identity, adapters, assembly, invocation, and governance."
 readme = "README.md"
 license = "Apache-2.0"
@@ -12,19 +12,25 @@ requires-python = ">=3.11"
 authors = [{ name = "smc-copilot" }]
 keywords = ["agentscope", "agent", "extensions"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-# The init skeleton does not import AgentScope. Runtime code that talks to
-# the core must install the `agentscope` extra, which pins the production
-# candidate: upstream official tag v2.0.13
+# Runtime talks to AgentScope over HTTP via the adapter. Install the
+# `agentscope` extra only when embedding the core in-process.
+# Production candidate: upstream tag v2.0.13
 # (commit 2a736ad65c8be91f59717bb6093af0d8f7633a98).
-# Fork main at 2.0.14dev is tracking-only and is not a production baseline.
-dependencies = []
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "httpx>=0.27",
+    "PyJWT[crypto]>=2.9",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.5",
+]
 
 [project.optional-dependencies]
 agentscope = [
@@ -36,6 +42,9 @@ dev = [
     "pre-commit>=4.0",
     "build>=1.2",
 ]
+
+[project.scripts]
+agentscope-extensions-api = "agentscope_extensions.api.app:main"
 
 [project.urls]
 Homepage = "https://github.com/smc-copilot/agentscope-extensions"
@@ -50,7 +59,7 @@ package-dir = { "" = "packages/python/src" }
 where = ["packages/python/src"]
 
 [tool.setuptools.package-data]
-agentscope_extensions = ["py.typed"]
+agentscope_extensions = ["py.typed", "experts/schema.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -58,7 +67,7 @@ pythonpath = ["packages/python/src"]
 addopts = ["-q", "--strict-markers"]
 markers = [
     "unit: fast tests with no external services",
-    "integration: requires local or external services (not used in the skeleton)",
+    "integration: requires local or external services",
 ]
 
 [tool.ruff]

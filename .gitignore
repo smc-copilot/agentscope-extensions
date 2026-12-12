@@ -30,3 +30,9 @@ htmlcov/
 *.key
 secrets/
 deploy/production/
+
+# Phase 1 local data / console
+.data/
+packages/console/node_modules/
+packages/console/dist/
+
