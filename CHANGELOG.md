@@ -25,6 +25,9 @@ floating `main` or `latest`.
 - Import validates the raw YAML mapping before parse coercion.
 - Evaluation adapters require an explicit boolean `passed` flag.
 - Bundle archives cap member count and payload size.
+- URL credential scans percent-decode userinfo before deciding.
+- Package validation always checks the parsed bundle artifact, not a
+  caller-owned source mapping.
 
 ### Added
 

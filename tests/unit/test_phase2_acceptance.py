@@ -112,6 +112,18 @@ def test_secrets_are_rejected() -> None:
     with pytest.raises(SecretDetectedError) as err:
         service.create_draft(query_url, sample_files(), "alice")
     assert any("url_credentials" in issue for issue in err.value.issues)
+    encoded = sample_manifest()
+    encoded["description"] = "callback https://user%3Apass@example.com/hooks"
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(encoded, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
+    encoded_host = sample_manifest()
+    encoded_host["source"]["repository"] = (
+        "https://user%3Asecret%40example.com/repo.git"
+    )
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(encoded_host, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
 
 
 def test_missing_or_revoked_resources_block_release() -> None:

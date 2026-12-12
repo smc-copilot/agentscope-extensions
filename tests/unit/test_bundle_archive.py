@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import tarfile
+from dataclasses import replace
 
 import pytest
 import yaml
@@ -18,7 +19,8 @@ from tests.unit.expert_fixtures import (
 
 from agentscope_extensions.bundle import archive as archive_mod
 from agentscope_extensions.bundle.archive import MANIFEST_NAME, load_archive
-from agentscope_extensions.exceptions import BundleValidationError
+from agentscope_extensions.bundle.models import BundlePackage
+from agentscope_extensions.exceptions import BundleValidationError, SecretDetectedError
 from agentscope_extensions.expert import create_expert_management
 
 pytestmark = pytest.mark.unit
@@ -62,3 +64,24 @@ def test_archive_rejects_oversized_member(monkeypatch: pytest.MonkeyPatch) -> No
     )
     with pytest.raises(BundleValidationError, match="size limit"):
         load_archive(archive)
+
+
+def test_validate_uses_bundle_artifact_not_stale_source() -> None:
+    service = create_expert_management(catalog=populated_catalog())
+    manifest = sample_manifest()
+    record = service.create_draft(manifest, sample_files(), "alice")
+    package = service.releases.store.package(record.expert_id, record.expert_version)
+    manifest["api_key"] = "sk-injected-after-build"
+    if package.source_manifest is not None:
+        package.source_manifest["api_key"] = "sk-injected-after-build"
+    assert service.bundles.validate(package).ok
+    dirty = BundlePackage(
+        bundle=replace(
+            package.bundle,
+            description="https://user:pass@example.com/hooks",
+        ),
+        files=package.files,
+        source_manifest={"schema_version": "1.0", "name": "stale clean mapping"},
+    )
+    with pytest.raises(SecretDetectedError):
+        service.bundles.validate(dirty)

@@ -30,13 +30,9 @@ def validate_package(
     verifier: SignatureVerifier | None = None,
     require_signature: bool = False,
 ) -> ValidationReport:
-    manifest = (
-        package.source_manifest
-        if package.source_manifest is not None
-        else package.bundle.to_dict()
-    )
-    assert_no_secrets(manifest, package.files)
-    validate_schema(manifest)
+    artifact = package.bundle.to_dict()
+    assert_no_secrets(artifact, package.files)
+    validate_schema(artifact)
     verify_files(package.bundle.files, package.files)
     _validate_sop_paths(package.bundle)
     signed = package.bundle.signature is not None

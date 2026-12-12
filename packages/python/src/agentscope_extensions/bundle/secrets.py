@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
-from urllib.parse import parse_qsl, urlparse
+from urllib.parse import ParseResult, parse_qsl, unquote, urlparse
 
 from agentscope_extensions.exceptions import SecretDetectedError
 
@@ -30,6 +30,7 @@ FORBIDDEN_VALUE_PATTERN = re.compile(
 )
 
 URL_PATTERN = re.compile(r"[a-z][a-z0-9+.-]*://[^\s]+", re.IGNORECASE)
+CREDENTIAL_URL_SCHEMES = frozenset({"http", "https", "ftp", "ftps", "ws", "wss"})
 
 FORBIDDEN_FILENAME_PATTERN = re.compile(
     r"(^|/)("
@@ -66,22 +67,60 @@ class SecretFinding:
     kind: str
 
 
+def _scheme_uses_userinfo(scheme: str) -> bool:
+    return scheme.lower() in CREDENTIAL_URL_SCHEMES
+
+
+def _parsed_has_userinfo(parsed: ParseResult) -> bool:
+    return bool(parsed.username or parsed.password or "@" in parsed.netloc)
+
+
+def _url_has_userinfo(candidate: str) -> bool:
+    try:
+        parsed = urlparse(candidate)
+    except ValueError:
+        return False
+    if _scheme_uses_userinfo(parsed.scheme) and _parsed_has_userinfo(parsed):
+        return True
+    decoded = unquote(candidate)
+    if decoded == candidate:
+        return False
+    try:
+        decoded_parsed = urlparse(decoded)
+    except ValueError:
+        return False
+    return _scheme_uses_userinfo(decoded_parsed.scheme) and _parsed_has_userinfo(
+        decoded_parsed
+    )
+
+
+def _query_has_credentials(candidate: str) -> bool:
+    try:
+        parsed = urlparse(candidate)
+    except ValueError:
+        return False
+    queries = [parsed.query]
+    decoded = unquote(candidate)
+    if decoded != candidate:
+        try:
+            decoded_query = urlparse(decoded).query
+        except ValueError:
+            decoded_query = ""
+        if decoded_query:
+            queries.append(decoded_query)
+    for query in queries:
+        for key, _val in parse_qsl(query, keep_blank_values=True):
+            if FORBIDDEN_KEY_PATTERN.search(unquote(key)):
+                return True
+    return False
+
+
 def _scan_url(value: str, prefix: str, findings: list[SecretFinding]) -> None:
     for match in URL_PATTERN.finditer(value):
         candidate = match.group(0).rstrip(".,);]")
-        try:
-            parsed = urlparse(candidate)
-        except ValueError:
-            continue
-        netloc = parsed.netloc
-        userinfo = netloc.rsplit("@", 1)[0] if "@" in netloc else ""
-        if parsed.password or (parsed.username and ":" in userinfo):
+        if _url_has_userinfo(candidate) or _query_has_credentials(candidate):
             findings.append(SecretFinding(location=prefix, kind="url_credentials"))
             return
-        for key, _val in parse_qsl(parsed.query, keep_blank_values=True):
-            if FORBIDDEN_KEY_PATTERN.search(key):
-                findings.append(SecretFinding(location=prefix, kind="url_credentials"))
-                return
 
 
 def _is_sensitive_path(path: str) -> str | None:

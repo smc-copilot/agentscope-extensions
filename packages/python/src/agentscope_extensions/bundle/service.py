@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 
 from agentscope_extensions.bundle.archive import export_archive, load_archive
@@ -38,11 +39,15 @@ class BundleService:
             file_entry_for(path, content, types.get(path))
             for path, content in sorted(files.items())
         )
-        data = dict(manifest)
+        data = copy.deepcopy(manifest)
         data["files"] = [_file_dict(entry) for entry in entries]
         data.setdefault("created_at", isoformat_utc(self.clock()))
         bundle = bundle_from_dict(data)
-        return BundlePackage(bundle=bundle, files=dict(files), source_manifest=data)
+        return BundlePackage(
+            bundle=bundle,
+            files=dict(files),
+            source_manifest=copy.deepcopy(data),
+        )
 
     def validate(
         self,
@@ -84,12 +89,13 @@ class BundleService:
         self, data: bytes, *, require_signature: bool = True
     ) -> BundlePackage:
         loaded, files = load_archive(data)
-        assert_no_secrets(loaded, files)
-        validate_schema(loaded)
+        snapshot = copy.deepcopy(loaded)
+        assert_no_secrets(snapshot, files)
+        validate_schema(snapshot)
         package = BundlePackage(
-            bundle=bundle_from_dict(loaded),
+            bundle=bundle_from_dict(snapshot),
             files=files,
-            source_manifest=loaded,
+            source_manifest=snapshot,
         )
         self.validate(package, require_signature=require_signature)
         return package
