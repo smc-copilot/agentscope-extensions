@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentscope-extensions"
-version = "0.6.0"
+version = "0.7.0"
 description = "Enterprise extensions for AgentScope: identity, adapters, assembly, invocation, and governance."
 readme = "README.md"
 license = "Apache-2.0"
@@ -69,6 +69,7 @@ agentscope_extensions = [
     "experts/schema.sql",
     "authz/schema.sql",
     "runtime/schema.sql",
+    "resources/schema.sql",
     "storage/postgresql_schema.sql",
 ]
 

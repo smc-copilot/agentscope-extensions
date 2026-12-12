@@ -96,6 +96,65 @@ export type AuthDecision = {
   sources: string[];
 };
 
+export type ResourceItemBody = {
+  item_id?: string;
+  kind: string;
+  resource_ref: string;
+  source?: string;
+  version?: string;
+  digest?: string;
+  required?: boolean;
+  depends_on?: string[];
+  config?: Record<string, unknown>;
+  sort_order?: number;
+};
+
+export type ResourcePlanView = {
+  expert_id: string;
+  active_revision: number | null;
+  active_plan_id: string | null;
+  draft_revision: number | null;
+  draft_plan_id: string | null;
+  plan_digest: string | null;
+  items: ResourceItemBody[];
+  runtime_profile?: Record<string, string> | null;
+};
+
+export type ValidationIssue = {
+  item_id?: string | null;
+  code: string;
+  message: string;
+  severity?: string;
+};
+
+export type ValidatePlanResult = {
+  valid: boolean;
+  issues: ValidationIssue[];
+  plan_digest?: string | null;
+};
+
+export type SessionAssemblyView = {
+  assembly_id: string;
+  session_id: string;
+  workspace_id: string;
+  expert_id: string;
+  agent_id: string;
+  employee_id: string;
+  revision: number;
+  plan_digest: string;
+  state: string;
+  attempt: number;
+  items: Array<{
+    item_id: string;
+    resolved_ref: string;
+    observed_digest: string;
+    state: string;
+    reason_code: string;
+  }>;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ExpertAuthzSummary = {
   expert_id: string;
   discover: AuthDecision;
@@ -395,4 +454,29 @@ export const api = {
     }),
   deleteTag: (token: string, id: string) =>
     request<void>(`/api/v1/taxonomies/tags/${id}`, token, { method: "DELETE" }),
+  getExpertResources: (token: string, expertId: string) =>
+    request<ResourcePlanView>(`/api/v1/experts/${expertId}/resources`, token),
+  saveResourceDraft: (
+    token: string,
+    expertId: string,
+    body: { base_revision: number; items: unknown[]; runtime_profile?: unknown },
+  ) =>
+    request<ResourcePlanView>(`/api/v1/experts/${expertId}/resources/draft`, token, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  validateResourcePlan: (token: string, expertId: string) =>
+    request<ValidatePlanResult>(
+      `/api/v1/experts/${expertId}/resources/validate`,
+      token,
+      { method: "POST", body: "{}" },
+    ),
+  activateResourcePlan: (token: string, expertId: string, planDigest: string) =>
+    request<ResourcePlanView>(
+      `/api/v1/experts/${expertId}/resources/activate`,
+      token,
+      { method: "POST", body: JSON.stringify({ plan_digest: planDigest }) },
+    ),
+  listExpertAssemblies: (token: string, expertId: string) =>
+    request<SessionAssemblyView[]>(`/api/v1/experts/${expertId}/assemblies`, token),
 };

@@ -110,6 +110,9 @@ export function ExpertDetailPage() {
           <h2 style={{ margin: 0 }}>{expert.name}</h2>
           <span className="badge">{expert.status}</span>
         </div>
+        <p>
+          <Link to={`/experts/${expertId}/resources`}>运行资源</Link>
+        </p>
         <dl className="stack">
           <div>
             <strong>Expert ID</strong>

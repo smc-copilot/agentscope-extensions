@@ -1,0 +1,3 @@
+-- Schema v7: Phase 3 resource assembly tables.
+-- SQLite applies via experts/db.py migrate (agentscope_extensions.resources.schema.sql).
+-- PostgreSQL: copy DDL from storage/postgresql_schema.sql (resource_plan … resource_grant).

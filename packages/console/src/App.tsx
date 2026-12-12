@@ -4,6 +4,7 @@ import { AuthorizationsPage } from "./pages/AuthorizationsPage";
 import { CatalogPage } from "./pages/CatalogPage";
 import { CreateExpertPage } from "./pages/CreateExpertPage";
 import { ExpertDetailPage } from "./pages/ExpertDetailPage";
+import { ResourcesPage } from "./pages/ResourcesPage";
 import { ExpertListPage } from "./pages/ExpertListPage";
 import { LoginPage } from "./pages/LoginPage";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage";
@@ -121,6 +122,16 @@ export function App() {
           <RequireAuth>
             <RequireManager>
               <ExpertDetailPage />
+            </RequireManager>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/experts/:expertId/resources"
+        element={
+          <RequireAuth>
+            <RequireManager>
+              <ResourcesPage />
             </RequireManager>
           </RequireAuth>
         }

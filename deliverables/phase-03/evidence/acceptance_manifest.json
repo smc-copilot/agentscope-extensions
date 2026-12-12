@@ -1,0 +1,16 @@
+{
+  "phase": "03",
+  "prd": "PRD-03_AgentScope企业专家运行资源自动装配_V1.0",
+  "baseline": "AgentScope_企业专家管理平台_产品阶段基线_V1.5",
+  "package_version": "0.7.0",
+  "branch": "feature/phase-3-resource-assembly",
+  "schema_version": 7,
+  "verdict": "PASS_WITH_LIMITATIONS",
+  "formal_acceptance": "BLOCKED",
+  "blocked": ["WeKnora_live", "industry_analyst_4_skills", "runsc", "live_mcp_baidu"],
+  "tests": {
+    "unit": "tests/unit/test_resource_plan.py, test_assembly.py, test_mcp_proxy_access.py",
+    "openapi": "scripts/check_openapi.py"
+  },
+  "acceptance_matrix": "tests/acceptance-matrix.md"
+}
