@@ -139,6 +139,18 @@ def test_secrets_are_rejected() -> None:
     user_only = sample_manifest()
     user_only["description"] = "docs at https://user@example.com/readme"
     service.create_draft(user_only, sample_files(), "alice")
+    nested_query = sample_manifest()
+    nested_query["description"] = (
+        "https://user@example.com/?next=https://evil:pw@inner.example/x"
+    )
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(nested_query, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
+    nested_path = sample_manifest()
+    nested_path["description"] = "https://example.com/https://user:pass@evil.example/"
+    with pytest.raises(SecretDetectedError) as err:
+        service.create_draft(nested_path, sample_files(), "alice")
+    assert any("url_credentials" in issue for issue in err.value.issues)
 
 
 def test_build_schema_checks_raw_manifest() -> None:

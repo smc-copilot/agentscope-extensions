@@ -75,50 +75,45 @@ def _userinfo_has_password(parsed: ParseResult) -> bool:
     return ":" in userinfo
 
 
-def _url_has_password(candidate: str) -> bool:
+def _parse_url(candidate: str) -> ParseResult | None:
     try:
-        parsed = urlparse(candidate)
+        return urlparse(candidate)
     except ValueError:
-        return False
-    if _userinfo_has_password(parsed):
-        return True
-    decoded = unquote(candidate)
-    if decoded == candidate:
-        return False
-    try:
-        decoded_parsed = urlparse(decoded)
-    except ValueError:
-        return False
-    return _userinfo_has_password(decoded_parsed)
+        return None
 
 
-def _query_has_credentials(candidate: str) -> bool:
-    try:
-        parsed = urlparse(candidate)
-    except ValueError:
+def _contains_url_credentials(text: str, *, depth: int = 0) -> bool:
+    if not text or depth > 4:
         return False
-    queries = [parsed.query]
-    decoded = unquote(candidate)
-    if decoded != candidate:
-        try:
-            decoded_query = urlparse(decoded).query
-        except ValueError:
-            decoded_query = ""
-        if decoded_query:
-            queries.append(decoded_query)
-    for query in queries:
-        for key, _val in parse_qsl(query, keep_blank_values=True):
-            if FORBIDDEN_KEY_PATTERN.search(unquote(key)):
+    variants = [text]
+    decoded = unquote(text)
+    if decoded != text:
+        variants.append(decoded)
+    for raw in variants:
+        for match in URL_PATTERN.finditer(raw):
+            candidate = match.group(0).rstrip(".,);]")
+            parsed = _parse_url(candidate)
+            if parsed is None:
+                continue
+            if _userinfo_has_password(parsed):
                 return True
+            decoded_parsed = _parse_url(unquote(candidate))
+            if decoded_parsed is not None and _userinfo_has_password(decoded_parsed):
+                return True
+            for part in (parsed.path, parsed.params, parsed.query, parsed.fragment):
+                if part and _contains_url_credentials(part, depth=depth + 1):
+                    return True
+            for key, val in parse_qsl(parsed.query, keep_blank_values=True):
+                if FORBIDDEN_KEY_PATTERN.search(unquote(key)):
+                    return True
+                if val and _contains_url_credentials(unquote(val), depth=depth + 1):
+                    return True
     return False
 
 
 def _scan_url(value: str, prefix: str, findings: list[SecretFinding]) -> None:
-    for match in URL_PATTERN.finditer(value):
-        candidate = match.group(0).rstrip(".,);]")
-        if _url_has_password(candidate) or _query_has_credentials(candidate):
-            findings.append(SecretFinding(location=prefix, kind="url_credentials"))
-            return
+    if _contains_url_credentials(value):
+        findings.append(SecretFinding(location=prefix, kind="url_credentials"))
 
 
 def _is_sensitive_path(path: str) -> str | None:
