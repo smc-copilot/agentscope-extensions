@@ -31,6 +31,7 @@ export type MeProfile = {
   roles: string[];
   display_name: string | null;
   dept_id?: string | null;
+  actor_context?: "admin" | "runtime" | "unknown";
   can_manage_experts: boolean;
   can_approve?: boolean;
   auth_source?: string;
@@ -176,6 +177,8 @@ async function request<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);
+  // Console is always the Admin Actor chain (PRD-02 V1.1).
+  headers.set("X-AS-Actor-Context", "admin");
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }

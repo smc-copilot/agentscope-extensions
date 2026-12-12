@@ -2,7 +2,12 @@ openapi: 3.1.0
 info:
   title: AgentScope Extensions Authorization API
   version: 1.0.0
-  description: Phase 2 authorization, subscriptions, sessions, and catalog.
+  description: |
+    Phase 2 authorization, subscriptions, sessions, and catalog (PRD-02 V1.1).
+    Identity chains are separate: Admin Actor (Console, X-AS-Actor-Context=admin)
+    vs Runtime Employee (AgentScope forward, X-AS-Actor-Context=runtime).
+    Management grant/approve APIs require admin; authz check and session bind
+    require runtime. Do not mix with an undifferentiated client user_id.
 paths:
   /api/v1/experts/catalog:
     get:

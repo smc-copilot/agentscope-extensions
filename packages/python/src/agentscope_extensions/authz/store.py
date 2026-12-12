@@ -636,12 +636,13 @@ class AuthzStore:
         with self._tx() as conn:
             conn.execute(
                 "INSERT INTO authorization_audit("
-                "event_id, actor_id, subject, expert_id, action, decision, "
-                "reason, timestamp, metadata_json"
-                ") VALUES (?,?,?,?,?,?,?,?,?)",
+                "event_id, actor_id, actor_context, subject, expert_id, "
+                "action, decision, reason, timestamp, metadata_json"
+                ") VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
                     event.event_id,
                     event.actor_id,
+                    event.actor_context,
                     event.subject,
                     event.expert_id,
                     event.action,

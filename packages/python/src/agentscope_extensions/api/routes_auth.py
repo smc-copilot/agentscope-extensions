@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from agentscope_extensions.auth.deps import get_principal, get_settings, require_manager
-from agentscope_extensions.auth.principal import Principal, Role
+from agentscope_extensions.auth.principal import ActorContext, Principal, Role
 from agentscope_extensions.auth.verifiers import MockJwtVerifier
 from agentscope_extensions.config import Settings
 
@@ -24,6 +24,7 @@ class MockTokenRequest(BaseModel):
     subject: str = "dev-user"
     roles: list[Role] = Field(default_factory=lambda: [Role.EXPERT_DEVELOPER])
     name: str | None = "Developer"
+    actor_context: str | None = None
 
 
 @router.get("/me")
@@ -33,6 +34,7 @@ def me(principal: Annotated[Principal, Depends(get_principal)]) -> dict:
         "roles": [r.value for r in principal.roles],
         "display_name": principal.display_name,
         "dept_id": principal.dept_id,
+        "actor_context": principal.actor_context.value,
         "can_manage_experts": principal.can_manage_experts(),
         "can_approve": principal.can_approve_subscriptions(),
         "auth_source": principal.raw_claims.get("source", "mock_bearer"),
@@ -48,13 +50,23 @@ def identity_contract(
         "auth_mode": settings.auth_mode,
         "casdoor_owner": "agentscope_native_identity_integration",
         "extension_role": "consume_trusted_principal_and_authorize_expert_ops",
+        "identity_chains": {
+            "admin": "Expert Console management entry → Admin Actor",
+            "runtime": "External Agent → AgentScope → Runtime Employee",
+        },
         "forwarded_headers": [
             "X-AS-Identity-Proof",
             "X-AS-User-Subject",
             "X-AS-User-Roles",
             "X-AS-User-Name",
+            "X-AS-User-Dept",
+            "X-AS-Actor-Context",
         ],
-        "rejected": ["client-supplied X-User-ID as authentication"],
+        "rejected": [
+            "client-supplied X-User-ID as authentication",
+            "external employee Header as Console admin login",
+            "undifferentiated user_id mixing admin and runtime",
+        ],
         "mock_note": "ASEXT_AUTH_MODE=mock is for tests/local only",
     }
 
@@ -77,10 +89,20 @@ def issue_mock_token(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="mock verifier not configured",
         )
+    ctx: ActorContext | None = None
+    if body.actor_context:
+        try:
+            ctx = ActorContext(body.actor_context)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="actor_context must be admin or runtime",
+            ) from exc
     token = verifier.issue(
         subject=body.subject,
         roles=body.roles,
         name=body.name,
+        actor_context=ctx,
     )
     return {"access_token": token, "token_type": "Bearer"}
 

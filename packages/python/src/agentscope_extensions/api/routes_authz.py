@@ -9,8 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agentscope_extensions.auth.deps import (
     get_principal,
+    require_admin_actor,
     require_approver,
-    require_authz_reader,
+    require_runtime_employee,
 )
 from agentscope_extensions.auth.principal import Principal
 from agentscope_extensions.authz.models import (
@@ -108,7 +109,7 @@ class ExpertCatalogEntry(BaseModel):
 @router.get("/api/v1/experts/{expert_id}/grants", response_model=list[Grant])
 def list_grants(
     expert_id: str,
-    principal: Annotated[Principal, Depends(require_authz_reader)],
+    principal: Annotated[Principal, Depends(require_admin_actor)],
     authz: Annotated[AuthzService, Depends(get_authz_service)],
 ) -> list[Grant]:
     try:
@@ -126,7 +127,7 @@ def list_grants(
 def create_grant(
     expert_id: str,
     body: CreateGrantBody,
-    principal: Annotated[Principal, Depends(require_authz_reader)],
+    principal: Annotated[Principal, Depends(require_admin_actor)],
     authz: Annotated[AuthzService, Depends(get_authz_service)],
 ) -> Grant:
     grant = Grant.new(
@@ -146,7 +147,7 @@ def create_grant(
 @router.delete("/api/v1/grants/{grant_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_grant(
     grant_id: str,
-    principal: Annotated[Principal, Depends(require_authz_reader)],
+    principal: Annotated[Principal, Depends(require_admin_actor)],
     authz: Annotated[AuthzService, Depends(get_authz_service)],
 ) -> None:
     existing = authz.store.get_grant(grant_id)
@@ -258,7 +259,7 @@ def reject_subscription_request(
 )
 def expert_authz_summary(
     expert_id: str,
-    principal: Annotated[Principal, Depends(get_principal)],
+    principal: Annotated[Principal, Depends(require_runtime_employee)],
     authz: Annotated[AuthzService, Depends(get_authz_service)],
 ) -> ExpertAuthzSummary:
     decision = authz.decision
@@ -272,7 +273,7 @@ def expert_authz_summary(
 @router.post("/api/v1/authz/check", response_model=AuthDecision)
 def authz_check(
     body: AuthzCheckBody,
-    principal: Annotated[Principal, Depends(get_principal)],
+    principal: Annotated[Principal, Depends(require_runtime_employee)],
     authz: Annotated[AuthzService, Depends(get_authz_service)],
 ) -> AuthDecision:
     return authz.decision.decide(principal, body.expert_id, body.permission)

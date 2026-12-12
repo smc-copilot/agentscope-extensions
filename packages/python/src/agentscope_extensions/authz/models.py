@@ -199,6 +199,7 @@ class AuthDecision(BaseModel):
 class AuditEvent(BaseModel):
     event_id: str
     actor_id: str
+    actor_context: str = "unknown"
     subject: str | None = None
     expert_id: str | None = None
     action: str
@@ -213,6 +214,7 @@ class AuditEvent(BaseModel):
         *,
         actor_id: str,
         action: str,
+        actor_context: str = "unknown",
         subject: str | None = None,
         expert_id: str | None = None,
         decision: str | None = None,
@@ -222,6 +224,7 @@ class AuditEvent(BaseModel):
         return cls(
             event_id=new_id("aud"),
             actor_id=actor_id,
+            actor_context=actor_context,
             subject=subject,
             expert_id=expert_id,
             action=action,

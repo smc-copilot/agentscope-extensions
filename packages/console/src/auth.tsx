@@ -27,7 +27,11 @@ function enrichMe(profile: MeProfile): Me {
 }
 
 export function hasConsoleAccess(me: Me | null): boolean {
-  return me != null && me.roles.length > 0;
+  // PRD-02 V1.1: Console is the Admin Actor chain — reject runtime-employee
+  // tokens that belong to the AgentScope call path.
+  if (me == null || me.roles.length === 0) return false;
+  if (me.actor_context === "runtime") return false;
+  return true;
 }
 
 type AuthState = {

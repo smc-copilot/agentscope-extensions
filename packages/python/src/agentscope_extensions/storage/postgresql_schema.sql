@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS workspace_binding (
 CREATE TABLE IF NOT EXISTS authorization_audit (
     event_id TEXT PRIMARY KEY,
     actor_id TEXT NOT NULL,
+    actor_context TEXT NOT NULL DEFAULT 'unknown',
     subject TEXT,
     expert_id TEXT,
     action TEXT NOT NULL,

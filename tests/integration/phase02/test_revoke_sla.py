@@ -24,10 +24,19 @@ def _skip_if_missing() -> None:
         pytest.skip("ASEXT_IT_P2_API_A/B not set")
 
 
-def _mint(client: httpx.Client, subject: str, roles: list[str]) -> str:
+def _mint(
+    client: httpx.Client,
+    subject: str,
+    roles: list[str],
+    *,
+    actor_context: str | None = None,
+) -> str:
+    body: dict = {"subject": subject, "roles": roles, "name": subject}
+    if actor_context is not None:
+        body["actor_context"] = actor_context
     r = client.post(
         "/api/v1/auth/mock-token",
-        json={"subject": subject, "roles": roles, "name": subject},
+        json=body,
     )
     r.raise_for_status()
     payload = r.json()
@@ -50,13 +59,23 @@ def test_revoke_sla_multi_instance() -> None:
             verify=False,
         ) as b,
     ):
-        admin = _mint(a, "p2-admin", ["platform_admin"])
+        admin = _mint(
+            a,
+            "p2-admin",
+            ["platform_admin"],
+            actor_context="admin",
+        )
         # Decision engine does not require Expert row; synthetic id is enough.
         expert_id = f"exp_sla_{int(time.time())}"
 
         for i in range(ROUNDS):
             subject = f"p2-emp-{i}"
-            emp_tok = _mint(a, subject, ["employee"])
+            emp_tok = _mint(
+                a,
+                subject,
+                ["employee"],
+                actor_context="runtime",
+            )
             grant = a.post(
                 f"/api/v1/experts/{expert_id}/grants",
                 headers=_auth(admin),

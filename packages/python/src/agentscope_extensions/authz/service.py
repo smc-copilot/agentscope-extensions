@@ -68,6 +68,7 @@ class AuthzService:
         self._store.append_audit(
             AuditEvent.new(
                 actor_id=principal.subject,
+                actor_context=principal.actor_context.value,
                 action="grant.create",
                 subject=grant.subject_id,
                 expert_id=grant.expert_id,
@@ -107,6 +108,7 @@ class AuthzService:
         self._store.append_audit(
             AuditEvent.new(
                 actor_id=principal.subject,
+                actor_context=principal.actor_context.value,
                 action="grant.revoke",
                 subject=existing.subject_id,
                 expert_id=existing.expert_id,
@@ -172,6 +174,7 @@ class AuthzService:
         self._store.append_audit(
             AuditEvent.new(
                 actor_id=principal.subject,
+                actor_context=principal.actor_context.value,
                 action="subscription.approve",
                 subject=sub.employee_id,
                 expert_id=sub.expert_id,
@@ -205,6 +208,7 @@ class AuthzService:
         self._store.append_audit(
             AuditEvent.new(
                 actor_id=principal.subject,
+                actor_context=principal.actor_context.value,
                 action="subscription.reject",
                 subject=sub.employee_id,
                 expert_id=sub.expert_id,
@@ -263,6 +267,7 @@ class AuthzService:
         self._store.append_audit(
             AuditEvent.new(
                 actor_id=actor_id,
+                actor_context="admin",
                 action="expert.archived",
                 expert_id=expert_id,
                 decision="revoke_invoke_barriers",

@@ -1,31 +1,26 @@
-# Trusted identity and org mapping (WP-02-0)
+# Trusted identity and org mapping (WP-02-0 / V1.1)
+
+Supersedes the V1.0 single-chain note. See also:
+
+- `identity-chain-boundaries.md`
+- `employee-subject-mapping.md`
+- `status-matrix-v1.1.md`
 
 ## Contract
-
-Extension consumes a trusted Principal already verified upstream.
 
 | Field | Source (forwarded) | Required |
 | --- | --- | --- |
 | `subject` | `X-AS-User-Subject` | yes |
-| `roles` | `X-AS-User-Roles` (comma list) mapped via Role enum + optional role_binding | yes for authz |
+| `roles` | `X-AS-User-Roles` | yes for authz |
 | `display_name` | `X-AS-User-Name` | no |
-| `dept_id` | `X-AS-User-Dept` or `employee_identity` / mapping table | required for dept inheritance |
-| proof | `X-AS-Identity-Proof` == `ASEXT_IDENTITY_FORWARD_SECRET` | yes in forwarded |
+| `dept_id` | `X-AS-User-Dept` or mapping table | for dept grants |
+| `actor_context` | `X-AS-Actor-Context` (`admin`\|`runtime`) | yes for protected APIs |
+| proof | `X-AS-Identity-Proof` | forwarded mode |
 
-Client `X-User-ID` never authenticates; spoof vs subject → 400.
+Client `X-User-ID` never authenticates. Console must not use external employee
+Header as management login.
 
 ## Org mapping
 
-Until enterprise org source is confirmed (G-02-06):
-
-- Maintain `department`, `employee_identity`, `role_binding` in Extension PostgreSQL.
-- Seed via admin API / fixtures for tests.
-- Do **not** invent a full Casdoor directory sync.
-
-## Blockers tracked
-
-| ID | Status |
-| --- | --- |
-| G-02-01 Casdoor forwarder live | BLOCKED (use mock/forwarded contract tests) |
-| G-02-02 nginx Basic admin only | LIMITATION for live employee proof |
-| G-02-06 org source | PENDING mapping tables |
+Until G-02-04 org source is confirmed: maintain `department`,
+`employee_identity`, `role_binding` in Extension — no invented Casdoor tree sync.
