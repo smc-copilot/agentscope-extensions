@@ -1,0 +1,128 @@
+domain,method,path,handler,source_file,line,request,response_model,dependencies,phase1_relevance
+agent,GET,/agent/schema,get_agent_schema,src/agentscope/app/_router/_agent.py,36,,AgentSchemaResponse,none,high
+agent,GET,/agent/schema/v2,get_agent_schema_v2,src/agentscope/app/_router/_agent.py,92,,AgentSchemaV2Response,none,high
+agent,GET,/agent/,list_agents,src/agentscope/app/_router/_agent.py,140,,ListAgentsResponse,get_current_user_id|get_resource_access_service,high
+agent,POST,/agent/,create_agent,src/agentscope/app/_router/_agent.py,170,CreateAgentRequest,CreateAgentResponse,get_current_user_id|get_storage,high
+agent,PATCH,/agent/{agent_id},update_agent,src/agentscope/app/_router/_agent.py,223,UpdateAgentRequest,AgentView,get_current_user_id|get_storage|get_resource_access_service,high
+agent,DELETE,/agent/{agent_id},delete_agent,src/agentscope/app/_router/_agent.py,305,,204 None,get_current_user_id|get_session_service|get_resource_access_service,high
+session,GET,/sessions/,list_sessions,src/agentscope/app/_router/_session.py,270,,ListSessionsResponse,get_current_user_id|get_storage|get_resource_access_service|get_message_bus,medium
+session,POST,/sessions/,create_session,src/agentscope/app/_router/_session.py,367,CreateSessionRequest,CreateSessionResponse,get_current_user_id|get_storage|get_workspace_manager|get_resource_access_service,high
+session,DELETE,/sessions/{session_id},delete_session,src/agentscope/app/_router/_session.py,442,,204 None,get_current_user_id|get_session_service,medium
+session,GET,/sessions/{session_id}/inputs/{message_id}/result,get_input_result,src/agentscope/app/_router/_session.py,483,,dict,get_current_user_id|get_chat_service,low
+session,POST,/sessions/{session_id}/interrupt,interrupt_session,src/agentscope/app/_router/_session.py,508,,InterruptSessionResponse,get_current_user_id|get_chat_service,low
+session,PATCH,/sessions/{session_id},update_session,src/agentscope/app/_router/_session.py,563,UpdateSessionRequest,SessionRecord,get_current_user_id|get_storage|get_resource_access_service|get_message_bus,low
+session,GET,/sessions/{session_id}/messages,list_messages,src/agentscope/app/_router/_session.py,710,,ListMessagesResponse,get_current_user_id|get_storage|get_message_bus,low
+session,GET,/sessions/{session_id}/status,get_session_status,src/agentscope/app/_router/_session.py,814,,SessionStatusResponse,get_current_user_id|get_session_service,low
+session,GET,/sessions/{session_id}/stream,stream_session_events,src/agentscope/app/_router/_session.py,1161,,StreamingResponse SSE,get_current_user_id|get_storage|get_message_bus,medium
+workspace,GET,/workspace/mcp,list_mcps,src/agentscope/app/_router/_workspace.py,87,,list[MCPClientStatus],get_current_user_id|get_workspace_service,low
+workspace,PATCH,/workspace/mcp/{mcp_name}/tools,set_mcp_tool_enabled,src/agentscope/app/_router/_workspace.py,156,UpdateMCPToolRequest,204,get_current_user_id|get_workspace_service,low
+workspace,POST,/workspace/mcp,add_mcp,src/agentscope/app/_router/_workspace.py,233,MCPClient,201 None,get_current_user_id|get_storage|get_workspace_service|get_allowed_stdio_commands,low
+workspace,POST,/workspace/mcp/from-library,add_mcps_from_library,src/agentscope/app/_router/_workspace.py,288,AddFromLibraryRequest,AddFromLibraryResponse,get_current_user_id|get_storage|get_workspace_service|get_allowed_stdio_commands,low
+workspace,DELETE,/workspace/mcp/{mcp_name},remove_mcp,src/agentscope/app/_router/_workspace.py,351,,204,get_current_user_id|get_workspace_service,low
+workspace,GET,/workspace/skill,list_skills,src/agentscope/app/_router/_workspace.py,380,,list[Skill],get_current_user_id|get_workspace_service,low
+workspace,POST,/workspace/skill/upload,upload_skill,src/agentscope/app/_router/_workspace.py,396,Form(manifest)+File(files),201 None,get_current_user_id|get_workspace_service,low
+workspace,POST,/workspace/skill/from-library,add_skills_from_library,src/agentscope/app/_router/_workspace.py,451,AddSkillsFromLibraryRequest,AddFromLibraryResponse,get_current_user_id|get_storage|get_workspace_service|get_skill_hubs,low
+workspace,DELETE,/workspace/skill/{skill_name},remove_skill,src/agentscope/app/_router/_workspace.py,510,,204,get_current_user_id|get_workspace_service,low
+workspace,GET,/workspace/directories,list_workspace_directory,src/agentscope/app/_router/_workspace.py,540,,DirectoryListing,get_current_user_id|get_workspace_service,low
+workspace,GET,/workspace/status,get_workspace_status,src/agentscope/app/_router/_workspace.py,599,,WorkspaceStatus,get_current_user_id|get_workspace_service,low
+workspace,POST,/workspace/files/download-token,create_download_token,src/agentscope/app/_router/_workspace.py,643,,DownloadTokenResponse,get_current_user_id|get_workspace_service,medium
+workspace,GET,/workspace/files,read_workspace_file,src/agentscope/app/_router/_workspace.py,680,,StreamingResponse,get_workspace_service (inline Header x_user_id or token query),medium
+workspace,GET,/workspace/files/edit-access,get_file_edit_access,src/agentscope/app/_router/_workspace.py,777,,FileEditAccess,get_current_user_id|get_workspace_service,low
+workspace,GET,/workspace/files/text,read_workspace_text,src/agentscope/app/_router/_workspace.py,794,,TextFileSnapshot,get_current_user_id|get_workspace_service,low
+workspace,PUT,/workspace/files/text,save_workspace_text,src/agentscope/app/_router/_workspace.py,815,TextFileSaveRequest,TextFileSnapshot,get_current_user_id|get_workspace_service,low
+skill,GET,/skill,list_skills,src/agentscope/app/_router/_skill.py,17,,list[SkillView],get_current_user_id|get_storage,low
+skill,GET,/skill/{skill_id},get_skill,src/agentscope/app/_router/_skill.py,30,,SkillRecord,get_current_user_id|get_storage,low
+skill,DELETE,/skill/{skill_id},delete_skill,src/agentscope/app/_router/_skill.py,46,,204,get_current_user_id|get_storage,low
+mcp,GET,/mcp,list_mcps,src/agentscope/app/_router/_mcp.py,22,,list[MCPView],get_current_user_id|get_storage,low
+mcp,PATCH,/mcp/{mcp_id},update_mcp,src/agentscope/app/_router/_mcp.py,35,UpdateMCPRequest,MCPView,get_current_user_id|get_storage|get_mcp_hubs,low
+mcp,DELETE,/mcp/{mcp_id},delete_mcp,src/agentscope/app/_router/_mcp.py,130,,204,get_current_user_id|get_storage,low
+sop,GET,/sop/schema,get_sop_schema,src/agentscope/app/_router/_sop.py,72,,SOPSchemaResponse,none,low
+sop,GET,/sop/,list_sops,src/agentscope/app/_router/_sop.py,90,,ListSOPsResponse,get_current_user_id|get_storage,low
+sop,POST,/sop/,create_sop,src/agentscope/app/_router/_sop.py,115,CreateSOPRequest,CreateSOPResponse,get_current_user_id|get_storage,low
+sop,GET,/sop/runs,list_sop_runs,src/agentscope/app/_router/_sop.py,150,,ListSOPRunsResponse,get_current_user_id|get_storage,low
+sop,GET,/sop/runs/{sop_run_id},get_sop_run,src/agentscope/app/_router/_sop.py,190,,SOPRunRecord,get_current_user_id|get_storage,low
+sop,DELETE,/sop/runs/{sop_run_id},delete_sop_run,src/agentscope/app/_router/_sop.py,217,,204,get_current_user_id|get_sop_service,low
+sop,POST,/sop/runs/{sop_run_id}/verdict,submit_verdict,src/agentscope/app/_router/_sop.py,244,SubmitVerdictRequest,SOPRunRecord,get_current_user_id|get_sop_service,low
+sop,GET,/sop/{sop_id},get_sop,src/agentscope/app/_router/_sop.py,301,,SOPRecord,get_current_user_id|get_storage,low
+sop,PATCH,/sop/{sop_id},update_sop,src/agentscope/app/_router/_sop.py,328,UpdateSOPRequest,SOPRecord,get_current_user_id|get_storage,low
+sop,DELETE,/sop/{sop_id},delete_sop,src/agentscope/app/_router/_sop.py,365,,204,get_current_user_id|get_sop_service,low
+sop,POST,/sop/{sop_id}/runs,start_sop_run,src/agentscope/app/_router/_sop.py,392,StartSOPRunRequest,SOPRunRecord,get_current_user_id|get_sop_service,low
+hub,GET,/hub/mcp,list_mcp_hubs,src/agentscope/app/_router/_hub.py,94,,list[HubInfo],get_mcp_hubs,low
+hub,GET,/hub/mcp/{hub_id}/cards,list_mcp_cards,src/agentscope/app/_router/_hub.py,102,,MCPHubPage,get_current_user_id|get_mcp_hubs,low
+hub,POST,/hub/mcp/{hub_id}/cards/{card_id:path}/install,install_mcp,src/agentscope/app/_router/_hub.py,117,InstallMCPRequest,MCPView,get_current_user_id|get_mcp_hubs|get_storage,low
+hub,POST,/hub/mcp/{hub_id}/cards/{card_id:path}/install/,_redirect_mcp_trailing_slash,src/agentscope/app/_router/_hub.py,189,,RedirectResponse,none,low
+hub,GET,/hub/mcp/{hub_id}/cards/{card_id:path},get_mcp_card,src/agentscope/app/_router/_hub.py,206,,MCPCard,get_current_user_id|get_mcp_hubs,low
+hub,GET,/hub/skill,list_skill_hubs,src/agentscope/app/_router/_hub.py,236,,list[HubInfo],get_skill_hubs,low
+hub,GET,/hub/skill/{hub_id}/cards,list_skill_cards,src/agentscope/app/_router/_hub.py,244,,SkillHubPage,get_current_user_id|get_skill_hubs,low
+hub,POST,/hub/skill/{hub_id}/cards/{card_id:path}/install,install_skill,src/agentscope/app/_router/_hub.py,259,query name,SkillView,get_current_user_id|get_skill_hubs|get_storage,low
+hub,GET,/hub/skill/{hub_id}/cards/{card_id:path},get_skill_card,src/agentscope/app/_router/_hub.py,320,,SkillCard,get_current_user_id|get_skill_hubs,low
+knowledge,GET,/knowledge_bases/embedding_models,list_kb_embedding_models,src/agentscope/app/_router/_knowledge_base.py,77,,ListKbEmbeddingModelsResponse,get_current_user_id|get_resource_access_service|get_knowledge_base_manager,none
+knowledge,GET,/knowledge_bases/chunkers,list_chunkers,src/agentscope/app/_router/_knowledge_base.py,146,,ListChunkersResponse,get_current_user_id|get_knowledge_chunkers,none
+knowledge,GET,/knowledge_bases/middleware/parameters_schema,get_kb_middleware_parameters_schema,src/agentscope/app/_router/_knowledge_base.py,186,,KbMiddlewareParametersSchemaResponse,get_current_user_id,none
+knowledge,GET,/knowledge_bases/supported_content_types,list_supported_content_types,src/agentscope/app/_router/_knowledge_base.py,218,,ListSupportedContentTypesResponse,get_current_user_id|get_knowledge_parsers,none
+knowledge,POST,/knowledge_bases/,create_knowledge_base,src/agentscope/app/_router/_knowledge_base.py,269,CreateKnowledgeBaseRequest,CreateKnowledgeBaseResponse,get_current_user_id|get_knowledge_base_service,none
+knowledge,GET,/knowledge_bases/,list_knowledge_bases,src/agentscope/app/_router/_knowledge_base.py,308,,ListKnowledgeBasesResponse,get_current_user_id|get_knowledge_base_service,none
+knowledge,PATCH,/knowledge_bases/{knowledge_base_id},update_knowledge_base,src/agentscope/app/_router/_knowledge_base.py,386,UpdateKnowledgeBaseRequest,KnowledgeBaseView,get_current_user_id|get_knowledge_base_service,none
+knowledge,POST,/knowledge_bases/{knowledge_base_id}/documents/{document_id}/retry,retry_knowledge_document,src/agentscope/app/_router/_knowledge_base.py,430,,KnowledgeDocumentView,get_current_user_id|get_knowledge_base_service,none
+knowledge,DELETE,/knowledge_bases/{knowledge_base_id},delete_knowledge_base,src/agentscope/app/_router/_knowledge_base.py,459,,204,get_current_user_id|get_knowledge_base_service,none
+knowledge,GET,/knowledge_bases/{knowledge_base_id}/documents,list_knowledge_documents,src/agentscope/app/_router/_knowledge_base.py,490,,ListKnowledgeDocumentsResponse,get_current_user_id|get_knowledge_base_service,none
+knowledge,GET,/knowledge_bases/{knowledge_base_id}/documents/status,list_knowledge_document_status,src/agentscope/app/_router/_knowledge_base.py,576,,ListKnowledgeDocumentStatusResponse,get_current_user_id|get_knowledge_base_service,none
+knowledge,POST,/knowledge_bases/{knowledge_base_id}/documents,upload_knowledge_document,src/agentscope/app/_router/_knowledge_base.py,623,File(file)+Form(content_type),UploadKnowledgeDocumentResponse,get_current_user_id|get_knowledge_base_service,none
+knowledge,DELETE,/knowledge_bases/{knowledge_base_id}/documents/{document_id},delete_knowledge_document,src/agentscope/app/_router/_knowledge_base.py,686,,204,get_current_user_id|get_knowledge_base_service,none
+knowledge,POST,/knowledge_bases/{knowledge_base_id}/search,search_knowledge_base,src/agentscope/app/_router/_knowledge_base.py,717,SearchKnowledgeBaseRequest,SearchKnowledgeBaseResponse,get_current_user_id|get_knowledge_base_service,none
+knowledge,GET,/knowledge_bases/{knowledge_base_id}/documents/{document_id}/chunks,list_document_chunks,src/agentscope/app/_router/_knowledge_base.py,767,,ListDocumentChunksResponse,get_current_user_id|get_knowledge_base_service,none
+knowledge,POST,/knowledge_bases/{knowledge_base_id}/documents/{document_id}/download_token,create_document_download_token,src/agentscope/app/_router/_knowledge_base.py,820,,DocumentDownloadTokenResponse,get_current_user_id|get_knowledge_base_service|get_download_secret,none
+knowledge,GET,/knowledge_bases/{knowledge_base_id}/documents/{document_id},read_knowledge_document,src/agentscope/app/_router/_knowledge_base.py,867,,StreamingResponse,get_knowledge_base_service|get_download_secret (inline Header x_user_id or token query),none
+credential,GET,/credential/schemas,list_credential_schemas,src/agentscope/app/_router/_credential.py,29,,ListCredentialSchemasResponse,none,medium
+credential,GET,/credential/,list_credentials,src/agentscope/app/_router/_credential.py,45,,ListCredentialsResponse,get_current_user_id|get_resource_access_service,medium
+credential,POST,/credential/,create_credential,src/agentscope/app/_router/_credential.py,80,CreateCredentialRequest,CreateCredentialResponse,get_current_user_id|get_storage,medium
+credential,PATCH,/credential/{credential_id},update_credential,src/agentscope/app/_router/_credential.py,108,UpdateCredentialRequest,CredentialView,get_current_user_id|get_storage|get_resource_access_service,medium
+credential,DELETE,/credential/{credential_id},delete_credential,src/agentscope/app/_router/_credential.py,165,,204,get_current_user_id|get_storage|get_resource_access_service,medium
+model,GET,/model/,list_models,src/agentscope/app/_router/_model.py,16,ListModelsRequest (query),ListModelsResponse,Depends(ListModelsRequest),medium
+embedding,GET,/embedding-model/,list_embedding_models,src/agentscope/app/_router/_embedding_model.py,16,ListEmbeddingModelsRequest (query),ListEmbeddingModelsResponse,Depends(ListEmbeddingModelsRequest),none
+chat,POST,/chat/submissions,create_submission,src/agentscope/app/_router/_chat.py,106,query agent_id+session_id,dict,get_current_user_id|get_storage|get_message_bus,low
+chat,POST,/chat/submissions/{submission_id}/cancel,cancel_submission,src/agentscope/app/_router/_chat.py,129,query agent_id+session_id,dict,get_current_user_id|get_storage|get_message_bus|get_chat_service,low
+chat,GET,/chat/queue,get_chat_queue,src/agentscope/app/_router/_chat.py,188,,ChatQueueResponse,get_current_user_id|get_storage|get_message_bus,low
+chat,PATCH,/chat/queue/order,reorder_chat_queue,src/agentscope/app/_router/_chat.py,233,ReorderChatQueueRequest,ChatQueueResponse,get_current_user_id|get_storage|get_message_bus,low
+chat,POST,/chat/queue/{item_id}/steer,steer_chat_queue_item,src/agentscope/app/_router/_chat.py,293,SteerChatQueueItemRequest,ChatQueueResponse,get_current_user_id|get_storage|get_message_bus,low
+chat,PATCH,/chat/queue/{item_id},update_chat_queue_item,src/agentscope/app/_router/_chat.py,359,UpdateChatQueueItemRequest,ChatQueueResponse,get_current_user_id|get_storage|get_message_bus,low
+chat,DELETE,/chat/queue/{item_id},delete_chat_queue_item,src/agentscope/app/_router/_chat.py,426,,ChatQueueResponse,get_current_user_id|get_storage|get_message_bus,low
+chat,POST,/chat/,chat,src/agentscope/app/_router/_chat.py,496,ChatRequest,ChatTriggerResponse,get_current_user_id|get_storage|get_chat_service|get_chat_run_registry|get_message_bus,medium
+channel,GET,/channels/types,list_channel_types,src/agentscope/app/_router/_channel.py,119,,list[ChannelTypeSchema],get_channel_type_registry,none
+channel,GET,/channels/,list_channels,src/agentscope/app/_router/_channel.py,127,,list[ChannelResponse],get_storage|get_channel_type_registry|get_current_user_id,none
+channel,POST,/channels/,create_channel,src/agentscope/app/_router/_channel.py,138,CreateChannelRequest,ChannelResponse,get_channel_service|get_channel_type_registry|get_credential_binding_service|get_current_user_id,none
+channel,POST,/channels/bindings,start_credential_binding,src/agentscope/app/_router/_channel.py,178,StartCredentialBindingRequest,BindingView,get_credential_binding_service|get_current_user_id,none
+channel,GET,/channels/bindings/{binding_id},poll_credential_binding,src/agentscope/app/_router/_channel.py,197,,BindingView,get_credential_binding_service|get_current_user_id,none
+channel,POST,/channels/bindings/{binding_id}/cancel,cancel_credential_binding,src/agentscope/app/_router/_channel.py,216,,ChannelActionResponse,get_credential_binding_service|get_current_user_id,none
+channel,GET,/channels/{channel_id},get_channel,src/agentscope/app/_router/_channel.py,232,,ChannelResponse,get_storage|get_channel_type_registry|get_current_user_id,none
+channel,PATCH,/channels/{channel_id},update_channel,src/agentscope/app/_router/_channel.py,244,UpdateChannelRequest,ChannelResponse,get_storage|get_channel_service|get_channel_type_registry|get_current_user_id,none
+channel,DELETE,/channels/{channel_id},delete_channel,src/agentscope/app/_router/_channel.py,268,,204,get_storage|get_channel_service|get_current_user_id,none
+channel,POST,/channels/{channel_id}/enable,enable_channel,src/agentscope/app/_router/_channel.py,286,,ChannelActionResponse,get_storage|get_channel_service|get_current_user_id,none
+channel,POST,/channels/{channel_id}/disable,disable_channel,src/agentscope/app/_router/_channel.py,302,,ChannelActionResponse,get_storage|get_channel_service|get_current_user_id,none
+channel,GET,/channels/{channel_id}/status,channel_status,src/agentscope/app/_router/_channel.py,318,,ChannelStatus,get_storage|get_channel_service|get_current_user_id,none
+channel,GET,/channels/{channel_id}/sessions,list_channel_sessions,src/agentscope/app/_router/_channel.py,331,,ChannelSessionsResponse,get_storage|get_current_user_id,none
+channel,GET,/channels/{channel_id}/chat_ids,list_chat_ids,src/agentscope/app/_router/_channel.py,343,,ChannelChatIdsResponse,get_storage|get_channel_service|get_channel_clients|get_current_user_id,none
+realtime,GET,/realtime/models,list_realtime_models,src/agentscope/app/_router/_realtime.py,45,ListRealtimeModelsRequest (query),ListRealtimeModelsResponse,Depends(ListRealtimeModelsRequest),none
+realtime,GET,/realtime/config,get_realtime_config,src/agentscope/app/_router/_realtime.py,65,,RealtimeConfigResponse,get_current_user_id,none
+realtime,POST,/realtime/sessions/{session_id}/offer,create_realtime_offer,src/agentscope/app/_router/_realtime.py,80,RealtimeOfferRequest,RealtimeOfferResponse,get_current_user_id|get_storage|get_message_bus|get_resource_access_service|get_realtime_service,none
+health,GET,/health,get_health,src/agentscope/app/_router/_health.py,29,,HealthResponse,get_current_user_id,high
+schedule,GET,/schedule/,list_schedules,src/agentscope/app/_router/_schedule.py,38,,ListSchedulesResponse,get_current_user_id|get_storage,none
+schedule,POST,/schedule/,create_schedule,src/agentscope/app/_router/_schedule.py,61,CreateScheduleRequest,CreateScheduleResponse,get_current_user_id|get_storage|get_resource_access_service|get_scheduler_manager,none
+schedule,PATCH,/schedule/{schedule_id},update_schedule,src/agentscope/app/_router/_schedule.py,142,UpdateScheduleRequest,ScheduleRecord,get_current_user_id|get_storage|get_scheduler_manager,none
+schedule,DELETE,/schedule/{schedule_id},delete_schedule,src/agentscope/app/_router/_schedule.py,204,,204,get_current_user_id|get_session_service|get_scheduler_manager,none
+schedule,GET,/schedule/{schedule_id}/sessions,list_schedule_sessions,src/agentscope/app/_router/_schedule.py,239,,ScheduleSessionsResponse,get_current_user_id|get_storage,none
+asr,GET,/asr-model/,list_asr_models,src/agentscope/app/_router/_asr.py,58,ListASRModelsRequest (query),ListASRModelsResponse,Depends(ListASRModelsRequest),none
+asr,POST,/asr/transcriptions,transcribe_audio,src/agentscope/app/_router/_asr.py,91,File(file)+Form,TranscriptionResponse,get_current_user_id|get_resource_access_service,none
+asr,POST,/asr/realtime/token,create_realtime_asr_token,src/agentscope/app/_router/_asr.py,189,RealtimeASRTokenRequest,RealtimeASRTokenResponse,get_current_user_id|get_resource_access_service|get_download_secret,none
+asr,WEBSOCKET,/asr/realtime,transcribe_realtime,src/agentscope/app/_router/_asr.py,243,RealtimeASRStartRequest (first frame),WS frames,none (token query verified in handler),none
+tts,GET,/tts-model/,list_tts_models,src/agentscope/app/_router/_tts_model.py,16,ListTTSModelsRequest (query),ListTTSModelsResponse,Depends(ListTTSModelsRequest),none
+voice,GET,/voice-profile/available-engines,list_available_engines,src/agentscope/app/_router/_voice_profile.py,126,,AvailableEnginesResponse,get_current_user_id|get_resource_access_service,none
+voice,GET,/voice-profile/,list_voice_profiles,src/agentscope/app/_router/_voice_profile.py,218,,ListVoiceProfilesResponse,get_current_user_id|get_storage,none
+voice,GET,/voice-profile/{profile_id},get_voice_profile,src/agentscope/app/_router/_voice_profile.py,243,,VoiceProfileRecord,get_current_user_id|get_storage,none
+voice,POST,/voice-profile/,create_voice_profile,src/agentscope/app/_router/_voice_profile.py,272,CreateVoiceProfileRequest,CreateVoiceProfileResponse,get_current_user_id|get_storage|get_resource_access_service,none
+voice,PATCH,/voice-profile/{profile_id},update_voice_profile,src/agentscope/app/_router/_voice_profile.py,324,UpdateVoiceProfileRequest,VoiceProfileRecord,get_current_user_id|get_storage|get_resource_access_service,none
+voice,DELETE,/voice-profile/{profile_id},delete_voice_profile,src/agentscope/app/_router/_voice_profile.py,388,,204,get_current_user_id|get_storage,none
+voice,POST,/voice-profile/openai-consent,upload_openai_consent,src/agentscope/app/_router/_voice_profile.py,446,OpenAIConsentRequest,OpenAIConsentResponse,get_current_user_id|get_resource_access_service,none
+voice,POST,/voice-profile/clone,clone_voice,src/agentscope/app/_router/_voice_profile.py,496,CloneVoiceRequest,CloneVoiceResponse,get_current_user_id|get_resource_access_service,none
+background_task,GET,/background-tasks,list_background_tasks,src/agentscope/app/_router/_background_task.py,20,,ListBackgroundTasksResponse,get_current_user_id|get_background_task_manager,none
+background_task,GET,/background-tasks/{task_id},get_background_task,src/agentscope/app/_router/_background_task.py,59,,BackgroundTaskInfo,get_current_user_id|get_background_task_manager,none

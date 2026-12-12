@@ -1,0 +1,16 @@
+.github/workflows/ci.yml
+.gitignore
+.pre-commit-config.yaml
+CHANGELOG.md
+CONTRIBUTING.md
+LICENSE
+README.md
+docs/adr/0000-template.md
+docs/adr/0001-repository-initialization.md
+docs/adr/README.md
+docs/phase-0/existing-adapter-location.md
+packages/python/README.md
+packages/python/src/agentscope_extensions/__init__.py
+packages/python/src/agentscope_extensions/py.typed
+pyproject.toml
+tests/unit/test_package_metadata.py

@@ -1,0 +1,4 @@
+module_id,decision,rationale,source_commit,target_path,follow_up
+HIST-P0-P3-001,废弃,Historical adapter source NOT_FOUND in both local repositories; PRD forbids inventing modules from names,n/a,n/a,Owner written decision required before green-field Phase 1 (PRD-00 §9.1)
+SKELETON-001,保留原样,Already on chore/repository-init; satisfies FR-00-01 skeleton; no migration needed,8578597944098191193e0d413ad6abe8e3e15956,packages/python/src/agentscope_extensions/,Use as Phase 0 engineering baseline
+NOTE-001,暂不迁移,Already lives in Extension repo on feature/expert-management; not a historical migration; merge/review is a PR decision not a Phase 0 migrate,1e7adddecc64161269eb1babe96ef031238a37d4,packages/python/src/agentscope_extensions/{bundle,release,evaluation,expert.py},Human review of PR #1 then PR #2; do not rewrite

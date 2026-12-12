@@ -1,0 +1,48 @@
+{
+  "prd": "PRD-00 V1.0",
+  "stage_baseline": "V1.2",
+  "audit_date": "2026-12-12",
+  "audit_branch": "docs/phase-00-audit",
+  "engineering_baseline": {
+    "ref": "origin/chore/repository-init",
+    "commit": "8578597944098191193e0d413ad6abe8e3e15956"
+  },
+  "agentscope": {
+    "commit": "64e1ac65338a71e6f115461d03938d3eca522dbf",
+    "version_file": "2.0.14dev",
+    "production_candidate_tag": "v2.0.13",
+    "production_candidate_commit": "2a736ad65c8be91f59717bb6093af0d8f7633a98",
+    "production_candidate_reverified": false
+  },
+  "stage_verdict": "PASS_WITH_LIMITATIONS",
+  "owner_signoff_required": true,
+  "acceptance": [
+    {"id": "P00-01", "item": "Extension initialisation", "verdict": "PASS", "evidence": ["engineering/extension-build-baseline.md", "evidence/test-logs/", ".github/workflows/ci.yml"]},
+    {"id": "P00-02", "item": "Git collaboration baseline", "verdict": "PASS_WITH_LIMITATIONS", "evidence": ["engineering/branch-and-pr-rules.md", "repository/github-governance-gap.md"]},
+    {"id": "P00-03", "item": "Adapter location", "verdict": "NOT_FOUND", "evidence": ["adapter/adapter-repository-identity.md"]},
+    {"id": "P00-04", "item": "P0-P3 module audit", "verdict": "NOT_FOUND", "evidence": ["adapter/adapter-p0-p3-mapping.md", "adapter/adapter-module-inventory.csv"]},
+    {"id": "P00-05", "item": "Historical test audit", "verdict": "NOT_FOUND", "evidence": ["adapter/adapter-test-report.md"]},
+    {"id": "P00-06", "item": "Migration", "verdict": "NOT_APPLICABLE", "evidence": ["adapter/adapter-migration-decision.csv"]},
+    {"id": "P00-07", "item": "AgentScope version baseline", "verdict": "PASS", "evidence": ["repository/upstream-version-matrix.md", "repository/agentscope-fork-baseline.md"]},
+    {"id": "P00-08", "item": "Native API contract", "verdict": "PASS_WITH_LIMITATIONS", "evidence": ["native-api/agentscope-native-api-matrix.csv", "native-api/extension-points.md", "native-api/compatibility-test-report.md"]},
+    {"id": "P00-09", "item": "Unauthenticated routes", "verdict": "PASS", "evidence": ["security/unauthenticated-route-inventory.csv", "security/route-access-decision.md"]},
+    {"id": "P00-10", "item": "Known defects", "verdict": "PASS", "evidence": ["security/known-issues-impact.md"]},
+    {"id": "P00-11", "item": "Phase 1 input baseline", "verdict": "PASS", "evidence": ["engineering/phase-01-input-baseline.md"]},
+    {"id": "P00-12", "item": "Core non-invasion", "verdict": "PASS", "evidence": ["repository/agentscope-fork-baseline.md"]}
+  ],
+  "limitations": [
+    "Historical adapter 43/1029 NOT_FOUND; stage cannot claim full PASS without owner written decision (PRD-00 §9.1).",
+    "No live AgentScope HTTP contract tests were executed.",
+    "upstream remote / ahead-behind vs agentscope-ai not refreshed (no network SSH).",
+    "v2.0.13 tag commit carried from prior snapshot, not re-fetched.",
+    "Branch protection not verified as enabled.",
+    "Skeleton L1 on 8578597: 3 passed (junit-skeleton-8578597.xml). Supplementary 26-test junit is from the expert-management tree only."
+  ],
+  "non_actions": [
+    "Did not modify AgentScope core",
+    "Did not merge or close existing PRs",
+    "Did not change GitHub branch protection or Actions settings",
+    "Did not contact Octop 8092",
+    "Did not start Phase 1 development"
+  ]
+}
