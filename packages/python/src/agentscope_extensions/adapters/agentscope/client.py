@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import httpx
@@ -21,6 +22,23 @@ ErrorCode = Literal[
     "AGENTSCOPE_TIMEOUT",
     "AGENTSCOPE_AUTH_FAILED",
 ]
+
+NativeListState = Literal["ok", "forbidden", "unavailable", "invalid", "partial"]
+
+
+@dataclass
+class NativeListResult:
+    """Classified ``GET /agent/`` outcome for the current viewer.
+
+    An empty list, a refusal and an outage are three different answers; the
+    caller must never collapse them into one.
+    """
+
+    state: NativeListState
+    complete: bool
+    # Projected records: id, name (from data.name), user_id, source, editable.
+    agents: list[dict[str, Any]] = field(default_factory=list)
+    visible_count: int | None = None
 
 
 class AgentScopeError(RuntimeError):
@@ -141,6 +159,68 @@ class AgentScopeClient:
             self._raise_http(response, action="list agents")
         payload = response.json()
         return list(payload.get("agents") or [])
+
+    @staticmethod
+    def _project_agent(record: dict[str, Any]) -> dict[str, Any] | None:
+        """Minimal summary of one list record; no prompts, tools or sessions."""
+        record_id = record.get("id")
+        if not isinstance(record_id, str) or not record_id:
+            return None
+        data = record.get("data")
+        data = data if isinstance(data, dict) else {}
+        name = data.get("name")
+        if not isinstance(name, str):
+            name = record.get("name") if isinstance(record.get("name"), str) else None
+        user_id = record.get("user_id")
+        source = record.get("source")
+        editable = record.get("editable")
+        return {
+            "id": record_id,
+            "name": name,
+            "user_id": str(user_id) if isinstance(user_id, str) else None,
+            "source": str(source) if isinstance(source, str) else None,
+            "editable": editable if isinstance(editable, bool) else None,
+        }
+
+    def list_agents_result(self, user_id: str) -> NativeListResult:
+        """``GET /agent/`` with response validation and failure classification."""
+        try:
+            response = self._client.get(
+                "/agent/",
+                headers=self._headers(user_id),
+            )
+        except httpx.HTTPError:
+            return NativeListResult(state="unavailable", complete=False)
+        if response.status_code in (401, 403):
+            return NativeListResult(state="forbidden", complete=False)
+        if response.status_code >= 500:
+            return NativeListResult(state="unavailable", complete=False)
+        if response.status_code >= 400:
+            return NativeListResult(state="invalid", complete=False)
+        try:
+            payload = response.json()
+        except ValueError:
+            return NativeListResult(state="invalid", complete=False)
+        if not isinstance(payload, dict) or not isinstance(payload.get("agents"), list):
+            return NativeListResult(state="invalid", complete=False)
+        agents: list[dict[str, Any]] = []
+        for item in payload["agents"]:
+            if not isinstance(item, dict):
+                return NativeListResult(state="invalid", complete=False)
+            projected = self._project_agent(item)
+            if projected is None:
+                return NativeListResult(state="invalid", complete=False)
+            agents.append(projected)
+        total = payload.get("total")
+        counted = isinstance(total, int) and not isinstance(total, bool)
+        if counted and total != len(agents):
+            return NativeListResult(state="partial", complete=False, agents=agents)
+        return NativeListResult(
+            state="ok",
+            complete=True,
+            agents=agents,
+            visible_count=len(agents),
+        )
 
     def create_agent(
         self,

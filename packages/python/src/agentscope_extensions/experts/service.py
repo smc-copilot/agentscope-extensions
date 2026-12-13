@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from agentscope_extensions.adapters.agentscope.client import (
@@ -16,6 +16,8 @@ from agentscope_extensions.config import Settings
 
 if TYPE_CHECKING:
     from agentscope_extensions.authz.service import AuthzService
+from agentscope_extensions.experts.errors import ExpertServiceError
+from agentscope_extensions.experts.governance import GovernanceService
 from agentscope_extensions.experts.models import (
     BindingHealth,
     Category,
@@ -35,30 +37,6 @@ from agentscope_extensions.experts.store import ExpertStore
 logger = logging.getLogger(__name__)
 
 
-class ExpertServiceError(Exception):
-    def __init__(
-        self,
-        message: str,
-        *,
-        status_code: int = 400,
-        error_code: str | None = None,
-        extra: dict[str, Any] | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.error_code = error_code
-        self.extra = extra or {}
-
-    def to_detail(self) -> dict[str, Any] | str:
-        if self.error_code is None and not self.extra:
-            return str(self)
-        payload: dict[str, Any] = {"message": str(self)}
-        if self.error_code:
-            payload["error_code"] = self.error_code
-        payload.update(self.extra)
-        return payload
-
-
 class ExpertService:
     def __init__(
         self,
@@ -66,32 +44,41 @@ class ExpertService:
         agentscope: AgentScopeClient,
         settings: Settings,
         authz_service: AuthzService | None = None,
+        governance: GovernanceService | None = None,
     ) -> None:
         self._store = store
         self._agentscope = agentscope
         self._settings = settings
         self._authz_service = authz_service
+        self._governance = governance or GovernanceService(
+            store,
+            agentscope,
+            settings,
+        )
 
     def debug_url(self, agent_id: str) -> str:
         encoded = quote(agent_id, safe="")
         path = self._settings.native_ui_agent_path_template.format(agent_id=encoded)
         return self._settings.native_ui_base_url.rstrip("/") + path
 
-    def _to_view(self, expert: Expert, *, check_health: bool) -> ExpertView:
+    def _to_view(
+        self,
+        expert: Expert,
+        *,
+        check_health: bool,
+        principal: Principal,
+    ) -> ExpertView:
         health: BindingHealth | None = None
+        reason: str | None = None
         if check_health:
-            try:
-                visible = self._agentscope.agent_visible(
-                    expert.owner_id,
-                    expert.agent_id,
-                )
-                health = BindingHealth.HEALTHY if visible else BindingHealth.UNHEALTHY
-            except AgentScopeError as exc:
-                logger.warning("binding health check failed: %s", exc)
-                health = BindingHealth.UNKNOWN
+            health, reason = self._governance.binding_health(
+                principal,
+                expert.agent_id,
+            )
         return ExpertView(
             **expert.model_dump(),
             binding_health=health,
+            reason_code=reason,
             debug_url=self.debug_url(expert.agent_id),
         )
 
@@ -143,16 +130,18 @@ class ExpertService:
         status: ExpertStatus | None = None,
         include_archived: bool = False,
     ) -> list[ExpertView]:
-        del principal
         experts = self._store.list_experts(
             q=q,
             category_id=category_id,
             folder_id=folder_id,
             tag_id=tag_id,
             status=status,
+            owner_id=self._governance.scope_owner(principal),
             include_archived=include_archived,
         )
-        return [self._to_view(e, check_health=False) for e in experts]
+        return [
+            self._to_view(e, check_health=False, principal=principal) for e in experts
+        ]
 
     def get_expert(
         self,
@@ -161,53 +150,41 @@ class ExpertService:
         *,
         include_archived: bool = False,
     ) -> ExpertView:
-        del principal
         expert = self._store.get_expert(
             expert_id,
             include_archived=include_archived,
         )
-        if expert is None:
+        if expert is None or not self._governance.in_scope(principal, expert):
             raise ExpertServiceError("expert not found", status_code=404)
-        return self._to_view(expert, check_health=True)
+        return self._to_view(expert, check_health=True, principal=principal)
 
     def create_expert(
         self,
         principal: Principal,
         body: CreateExpertRequest,
-    ) -> ExpertView:
+    ) -> tuple[ExpertView, bool]:
+        """Create or bind. Returns ``(view, created)``; a replay is not created."""
         self._validate_taxonomy_refs(
             category_id=body.category_id,
             folder_id=body.folder_id,
             tag_ids=body.tag_ids,
         )
-        created_agent_id: str | None = None
         if body.mode == "bind_existing":
-            if not body.agent_id:
-                raise ExpertServiceError("agent_id required when binding existing")
-            try:
-                visible = self._agentscope.agent_visible(
-                    principal.subject,
-                    body.agent_id,
-                )
-            except AgentScopeError as exc:
-                raise self._map_agentscope(exc) from exc
-            if not visible:
-                raise ExpertServiceError(
-                    "agent_id not visible to caller",
-                    status_code=400,
-                    error_code="AGENT_NOT_VISIBLE",
-                )
-            agent_id = body.agent_id
-        else:
-            try:
-                agent_id = self._agentscope.create_agent(
-                    principal.subject,
-                    name=body.name,
-                    system_prompt=body.system_prompt,
-                )
-            except AgentScopeError as exc:
-                raise self._map_agentscope(exc) from exc
-            created_agent_id = agent_id
+            expert, created = self._governance.bind_existing(principal, body)
+            return (
+                self._to_view(expert, check_health=True, principal=principal),
+                created,
+            )
+
+        # Compatibility path: create the native Agent, then govern it.
+        try:
+            agent_id = self._agentscope.create_agent(
+                principal.subject,
+                name=body.name,
+                system_prompt=body.system_prompt,
+            )
+        except AgentScopeError as exc:
+            raise self._map_agentscope(exc) from exc
 
         now = utc_now()
         expert = Expert(
@@ -222,51 +199,40 @@ class ExpertService:
             tag_ids=list(body.tag_ids),
             created_at=now,
             updated_at=now,
+            native_owner_id=principal.subject,
         )
         try:
             self._store.create_expert(expert)
         except Exception as exc:
-            orphan_record_id: str | None = None
-            if created_agent_id is not None:
-                try:
-                    self._agentscope.delete_agent(
-                        principal.subject,
-                        created_agent_id,
-                    )
-                    logger.info(
-                        "rolled back orphan agent %s after expert save failure",
-                        created_agent_id,
-                    )
-                except AgentScopeError as cleanup_exc:
-                    logger.error(
-                        "failed to cleanup orphan agent %s: %s",
-                        created_agent_id,
-                        cleanup_exc,
-                    )
-                    try:
-                        orphan_record_id = self._store.record_orphan_agent(
-                            agent_id=created_agent_id,
-                            owner_id=principal.subject,
-                            error=str(cleanup_exc),
-                        )
-                    except Exception as record_exc:  # noqa: BLE001
-                        logger.error(
-                            "failed to record orphan agent %s: %s",
-                            created_agent_id,
-                            record_exc,
-                        )
-            extra: dict[str, Any] = {}
-            if created_agent_id is not None:
-                extra["agent_id"] = created_agent_id
-            if orphan_record_id is not None:
-                extra["orphan_record_id"] = orphan_record_id
+            # The native Agent stays. Deleting it here would destroy an object
+            # the operator may already be using; recovery is bind_existing.
             raise ExpertServiceError(
                 f"failed to persist expert: {exc}",
                 status_code=500,
                 error_code="PERSIST_FAILED",
-                extra=extra,
+                extra={
+                    "agent_id": agent_id,
+                    "recovery": "bind_existing",
+                    "orphan_record_id": self._record_orphan(principal, agent_id, exc),
+                },
             ) from exc
-        return self._to_view(expert, check_health=True)
+        return self._to_view(expert, check_health=True, principal=principal), True
+
+    def _record_orphan(
+        self,
+        principal: Principal,
+        agent_id: str,
+        exc: Exception,
+    ) -> str | None:
+        try:
+            return self._store.record_orphan_agent(
+                agent_id=agent_id,
+                owner_id=principal.subject,
+                error=str(exc),
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("failed to record orphan agent %s", agent_id)
+            return None
 
     def update_expert(
         self,
@@ -274,11 +240,23 @@ class ExpertService:
         expert_id: str,
         body: UpdateExpertRequest,
     ) -> ExpertView:
-        del principal
         expert = self._store.get_expert(expert_id, include_archived=True)
-        if expert is None or expert.deleted_at is not None:
+        if expert is None or not self._governance.in_scope(principal, expert):
             raise ExpertServiceError("expert not found", status_code=404)
         data = body.model_dump(exclude_unset=True)
+        archived = (
+            expert.deleted_at is not None or expert.status is ExpertStatus.ARCHIVED
+        )
+        if archived:
+            requested = data.get("status")
+            if requested is not None and requested != ExpertStatus.ARCHIVED:
+                raise ExpertServiceError(
+                    "archived experts cannot be reactivated through PATCH",
+                    status_code=409,
+                    error_code="ARCHIVED_NOT_REACTIVATABLE",
+                    extra={"expert_id": expert_id},
+                )
+            raise ExpertServiceError("expert not found", status_code=404)
         self._validate_taxonomy_refs(
             category_id=data.get("category_id"),
             folder_id=data.get("folder_id"),
@@ -294,9 +272,12 @@ class ExpertService:
                 status_code=500,
                 error_code="UPDATE_FAILED",
             ) from exc
-        return self._to_view(expert, check_health=True)
+        return self._to_view(expert, check_health=True, principal=principal)
 
     def archive_expert(self, principal: Principal, expert_id: str) -> ExpertView:
+        current = self._store.get_expert(expert_id, include_archived=True)
+        if current is None or not self._governance.in_scope(principal, current):
+            raise ExpertServiceError("expert not found", status_code=404)
         expert = self._store.soft_delete_expert(expert_id)
         if expert is None:
             raise ExpertServiceError("expert not found", status_code=404)
@@ -305,7 +286,14 @@ class ExpertService:
                 expert_id,
                 actor_id=principal.subject,
             )
-        return self._to_view(expert, check_health=False)
+        self._store.record_audit(
+            actor_id=principal.subject,
+            action="archive_expert",
+            result="archived",
+            expert_id=expert.expert_id,
+            agent_id=expert.agent_id,
+        )
+        return self._to_view(expert, check_health=False, principal=principal)
 
     def delete_expert(self, principal: Principal, expert_id: str) -> ExpertView:
         """Soft-delete (archive) per product blueprint. Never deletes native Agent."""

@@ -68,7 +68,15 @@ class Settings(BaseSettings):
 
     env: Literal["development", "production"] = "development"
 
-    auth_mode: Literal["mock", "forwarded"] = "mock"
+    auth_mode: Literal["mock", "forwarded"] = "forwarded"
+    # How the admin chain learns the caller's AgentScope native user id.
+    # ``forwarded_header`` trusts ``X-AS-Native-User-Id`` only behind a verified
+    # identity proof; ``identity_dev_only`` maps subject → native user and is
+    # restricted to development + mock auth.
+    native_identity_mode: Literal[
+        "forwarded_header",
+        "identity_dev_only",
+    ] = "forwarded_header"
     # Shared secret proving the forwarder is AgentScope/gateway (not the browser).
     identity_forward_secret: str = _PLACEHOLDER_FORWARD_SECRET
     mock_jwt_secret: str = "phase1-dev-mock-secret-change-me-32b"
@@ -145,6 +153,11 @@ class Settings(BaseSettings):
         if self.auth_mode == "mock":
             raise ValueError(
                 "ASEXT_AUTH_MODE=mock is forbidden when ASEXT_ENV=production"
+            )
+        if self.native_identity_mode == "identity_dev_only":
+            raise ValueError(
+                "ASEXT_NATIVE_IDENTITY_MODE=identity_dev_only is forbidden "
+                "when ASEXT_ENV=production"
             )
         if self.identity_forward_secret in (
             "",

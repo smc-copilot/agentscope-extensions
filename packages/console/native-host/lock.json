@@ -1,0 +1,66 @@
+{
+  "native_repo": "smc-copilot/agentscope",
+  "native_sha": "2a736ad65c8be91f59717bb6093af0d8f7633a98",
+  "web_root": "examples/web_ui",
+  "frontend_rel": "frontend",
+  "package_manager": "pnpm",
+  "lockfile_rel": "pnpm-lock.yaml",
+  "lockfile_sha256": "fccb32980c06609881e97f81477fef86e2aed7325940cd1a4d57a9c0ff35dd0a",
+  "files": {
+    "frontend/src/App.tsx": "a3e244bc683935b50d5984c4d2c191fda9b206386be1806c09688652772fe77d",
+    "frontend/src/components/layout/AppSidebar.tsx": "e3adf3032d9bf5d0d22abae4a5875cc81e61c34a9380b30f04357332cf99296d",
+    "frontend/src/components/layout/AppLayout.tsx": "adf319d0e934c47d7f97a88065b21d0b295e1231e152137a6610f9e1055b269e",
+    "frontend/src/api/client.ts": "9c1727ceec4c892272293aeb8e01862d4e42470bef9ed1eb24bc0af95c0c28d8",
+    "frontend/src/i18n/locales/en.json": "3301f9447a2aa2c7700879b80c6397e28fbd0ff58a7558c34192c1509d0d687a",
+    "frontend/src/i18n/locales/zh.json": "2b11ff5779875bbbaf287a3138b12f71a077f4546b7f110ab079965e97dc33de",
+    "frontend/src/main.tsx": "e574548a2f96c1b30d39e4ef373037d9cc2e774556aac74043c296fb5a3b9b4a",
+    "frontend/package.json": "6ac8f0e524b8263886175d9e1d1610b7551965dd96605f1746735c1028f47244"
+  },
+  "anchors": {
+    "App.tsx.route_insert": {
+      "file": "frontend/src/App.tsx",
+      "needle": "{ path: '/voice-profile', element: <VoiceProfilePage /> },",
+      "expect_hits": 1
+    },
+    "App.tsx.setup_gate": {
+      "file": "frontend/src/App.tsx",
+      "needle": "const [setupComplete, setSetupComplete] = useState(() => !!localStorage.getItem('server_url'));",
+      "expect_hits": 1
+    },
+    "App.tsx.setup_route": {
+      "file": "frontend/src/App.tsx",
+      "needle": "{ path: '/setup', element: <SetupPageRoute />, errorElement: <RouteError /> },",
+      "expect_hits": 1
+    },
+    "AppSidebar.tsx.nav_insert": {
+      "file": "frontend/src/components/layout/AppSidebar.tsx",
+      "needle": "tooltip={{ children: t('common.channel'), hidden: false }}",
+      "expect_hits": 1
+    },
+    "client.ts.getBaseUrl": {
+      "file": "frontend/src/api/client.ts",
+      "needle": "export const getBaseUrl = () => localStorage.getItem('server_url') ?? '';",
+      "expect_hits": 1
+    },
+    "client.ts.getUserId": {
+      "file": "frontend/src/api/client.ts",
+      "needle": "export const getUserId = () => localStorage.getItem('username') ?? '';",
+      "expect_hits": 1
+    },
+    "client.ts.buildHeaders": {
+      "file": "frontend/src/api/client.ts",
+      "needle": "const headers: Record<string, string> = { 'X-User-ID': userId ?? getUserId() };",
+      "expect_hits": 1
+    },
+    "en.json.root": {
+      "file": "frontend/src/i18n/locales/en.json",
+      "needle": "\"common\":",
+      "expect_hits": 1
+    },
+    "zh.json.root": {
+      "file": "frontend/src/i18n/locales/zh.json",
+      "needle": "\"common\":",
+      "expect_hits": 1
+    }
+  }
+}

@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from agentscope_extensions.auth.deps import require_manager
+from agentscope_extensions.auth.deps import require_governance_manager
 from agentscope_extensions.auth.principal import Principal
 from agentscope_extensions.experts.models import (
     Category,
@@ -32,7 +32,7 @@ def _map_error(exc: ExpertServiceError) -> HTTPException:
 
 @router.get("/categories", response_model=list[Category])
 def list_categories(
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> list[Category]:
     del principal
@@ -42,7 +42,7 @@ def list_categories(
 @router.post("/categories", response_model=Category, status_code=201)
 def create_category(
     body: TaxonomyCreateRequest,
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> Category:
     del principal
@@ -55,7 +55,7 @@ def create_category(
 @router.delete("/categories/{category_id}", status_code=204)
 def delete_category(
     category_id: str,
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> None:
     del principal
@@ -67,7 +67,7 @@ def delete_category(
 
 @router.get("/folders", response_model=list[Folder])
 def list_folders(
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> list[Folder]:
     del principal
@@ -77,7 +77,7 @@ def list_folders(
 @router.post("/folders", response_model=Folder, status_code=201)
 def create_folder(
     body: TaxonomyCreateRequest,
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> Folder:
     del principal
@@ -90,7 +90,7 @@ def create_folder(
 @router.delete("/folders/{folder_id}", status_code=204)
 def delete_folder(
     folder_id: str,
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> None:
     del principal
@@ -102,7 +102,7 @@ def delete_folder(
 
 @router.get("/tags", response_model=list[Tag])
 def list_tags(
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> list[Tag]:
     del principal
@@ -112,7 +112,7 @@ def list_tags(
 @router.post("/tags", response_model=Tag, status_code=201)
 def create_tag(
     body: TaxonomyCreateRequest,
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> Tag:
     del principal
@@ -125,7 +125,7 @@ def create_tag(
 @router.delete("/tags/{tag_id}", status_code=204)
 def delete_tag(
     tag_id: str,
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> None:
     del principal

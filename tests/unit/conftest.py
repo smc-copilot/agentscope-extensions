@@ -29,6 +29,7 @@ _TEST_CHAT_MODEL_CONFIG = json.dumps(
 def settings(tmp_path: Path) -> Settings:
     return Settings(
         auth_mode="mock",
+        native_identity_mode="identity_dev_only",
         mock_token_issuer="agentscope-extensions-mock",
         mock_token_audience="agentscope-extensions",
         mock_jwt_secret="phase1-test-secret-32bytes-minimum!!",
@@ -100,6 +101,11 @@ class _AgentScopeMock:
         self.delete_calls: list[str] = []
         self.fail_list = False
         self.fail_delete = False
+        # Governance source-state knobs (see NativeListResult classification).
+        self.list_status: int | None = None
+        self.list_total_override: int | None = None
+        self.list_payload_invalid = False
+        self.share_all = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -108,9 +114,22 @@ class _AgentScopeMock:
         if path == "/agent/" and request.method == "GET":
             if self.fail_list:
                 return httpx.Response(503, text="upstream down")
+            if self.list_status is not None:
+                return httpx.Response(self.list_status, text="forced")
+            if self.list_payload_invalid:
+                return httpx.Response(200, json={"agents": "not-a-list"})
             user = request.headers.get("X-User-ID", "")
-            agents = [a for a in self.agents.values() if a.get("user_id") == user]
-            return httpx.Response(200, json={"agents": agents, "total": len(agents)})
+            agents = [
+                a
+                for a in self.agents.values()
+                if self.share_all or a.get("user_id") == user
+            ]
+            total = (
+                len(agents)
+                if self.list_total_override is None
+                else self.list_total_override
+            )
+            return httpx.Response(200, json={"agents": agents, "total": total})
         if path == "/agent/" and request.method == "POST":
             user = request.headers.get("X-User-ID", "")
             body = json.loads(request.content.decode())

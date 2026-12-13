@@ -1,0 +1,250 @@
+{
+  "governance": {
+    "nav": "专家治理",
+    "tabs": {
+      "all": "全部",
+      "unmanaged": "待纳管",
+      "managed": "已纳管",
+      "archived": "已归档"
+    },
+    "relation": {
+      "unmanaged": "待纳管",
+      "managed": "已纳管",
+      "archived": "已归档",
+      "restricted": "当前不可纳管",
+      "not_visible": "当前身份不可见",
+      "unverified": "治理状态未核实",
+      "conflict": "绑定冲突"
+    },
+    "health": {
+      "healthy": "可见",
+      "unhealthy": "当前身份不可见",
+      "unknown": "未核实"
+    },
+    "source": {
+      "ok": "完整",
+      "unmapped": "原生身份未接通",
+      "forbidden": "原生列表被拒绝",
+      "unavailable": "原生服务不可达",
+      "invalid": "原生响应无法解析",
+      "partial": "原生列表不完整"
+    },
+    "reason": {
+      "SHARED_READ_ONLY": "该对象以只读方式共享给你，原生编辑能力不足以授予纳管权。",
+      "OUT_OF_SCOPE_BINDING": "该对象已由你权限范围外的关系纳管。",
+      "BINDING_CONFLICT": "该对象存在多条有效治理关系。",
+      "NATIVE_IDENTITY_UNMAPPED": "原生身份未接通，无法核实原生可见性。",
+      "NATIVE_FORBIDDEN": "原生服务拒绝返回当前身份的 Agent 列表。",
+      "NATIVE_UNAVAILABLE": "原生服务不可达。",
+      "NATIVE_INVALID": "原生服务返回了无法使用的列表。",
+      "NATIVE_PARTIAL": "原生列表被截断。",
+      "NATIVE_NOT_VISIBLE": "当前原生列表中未找到该对象，不能据此推断它已被删除。"
+    },
+    "status": {
+      "draft": "草稿",
+      "active": "启用",
+      "archived": "已归档"
+    },
+    "counts": {
+      "native": "当前身份可见原生 Agent",
+      "governance": "可查看治理记录",
+      "value": "{{count}}",
+      "unverified": "未核实",
+      "matched": "命中 {{count}} 条",
+      "partial": "已返回 {{count}} 条，结果不完整"
+    },
+    "actions": {
+      "bindExisting": "纳管已有 Agent",
+      "createExpert": "新建专家",
+      "taxonomy": "分类管理",
+      "bind": "纳入治理",
+      "detail": "详情",
+      "debug": "调试",
+      "archive": "归档",
+      "refresh": "刷新"
+    },
+    "filters": {
+      "search": "搜索",
+      "searchPlaceholder": "原生名称或治理名称",
+      "apply": "查询",
+      "category": "分类",
+      "folder": "文件夹",
+      "tag": "标签",
+      "status": "治理状态",
+      "owner": "企业负责人",
+      "any": "不限",
+      "needReview": "需核实",
+      "clear": "清除筛选"
+    },
+    "page": {
+      "previous": "上一页",
+      "next": "下一页",
+      "current": "第 {{page}} 页"
+    },
+    "table": {
+      "name": "名称",
+      "relation": "关联情况",
+      "owner": "负责人",
+      "classification": "归类",
+      "actions": "操作",
+      "nativeName": "原生名称：{{name}}",
+      "unnamed": "（未命名）"
+    },
+    "empty": {
+      "title": "暂无可展示内容",
+      "body": "当前身份可见原生 Agent 0 个，可查看治理记录 0 条。",
+      "filteredTitle": "当前筛选无结果",
+      "filteredBody": "待纳管对象没有企业字段，选中具体企业条件时不匹配。"
+    },
+    "bind": {
+      "title": "纳管已有 Agent",
+      "description": "把你已经可见的原生 Agent 纳入治理，不修改原生对象。",
+      "agent": "原生 Agent",
+      "selectAgent": "选择 Agent",
+      "loadingCandidates": "正在加载候选…",
+      "noCandidates": "当前没有符合条件的候选对象。",
+      "nativeListFailed": "无法读取原生 Agent 列表。请重试，或确认原生身份映射是否已接通。",
+      "submit": "纳入治理",
+      "success": "已纳入治理。"
+    },
+    "create": {
+      "title": "新建专家",
+      "description": "先由原生创建 Agent，再建立治理关联。两步共用同一个提交状态。",
+      "enterpriseSection": "企业信息",
+      "nativeSection": "原生 Agent 定义",
+      "submit": "创建并纳管",
+      "creating": "正在创建原生 Agent…",
+      "binding": "正在建立关联…",
+      "success": "专家已创建并纳管。",
+      "createFailedTitle": "原生 Agent 未创建",
+      "unconfirmedTitle": "创建结果待核对",
+      "unconfirmedBody": "未收到可靠结果，已停止自动重发。请刷新列表：若对象确已创建，会出现在待纳管中并可直接纳管。",
+      "bindFailedTitle": "原生 Agent 已创建，待纳管",
+      "bindFailedBody": "原生 Agent 已创建并保留。重试关联不会再创建第二个对象。",
+      "retryBind": "重试关联",
+      "refreshCandidates": "刷新列表",
+      "backToList": "返回列表"
+    },
+    "form": {
+      "name": "治理名称",
+      "description": "说明",
+      "owner": "企业负责人",
+      "category": "分类",
+      "folder": "文件夹",
+      "status": "状态",
+      "tags": "标签",
+      "noTags": "尚未建立标签。",
+      "none": "无"
+    },
+    "binding": {
+      "title": "原生关联",
+      "agentId": "Agent ID",
+      "nativeName": "原生名称",
+      "source": "来源",
+      "nativeOwner": "原生所有者",
+      "editable": "原生编辑能力",
+      "editableYes": "可编辑",
+      "editableNo": "只读",
+      "nativeUnavailable": "当前无可披露的原生信息。"
+    },
+    "detail": {
+      "back": "返回",
+      "metadata": "企业信息",
+      "downstream": "关联模块",
+      "resources": "运行资源",
+      "authorizations": "授权",
+      "subscriptions": "订阅",
+      "editNative": "编辑原生配置",
+      "nativeEditDenied": "你没有该对象的原生编辑权。",
+      "updatedAt": "最近更新 {{value}}",
+      "saved": "企业信息已保存。",
+      "archived": "治理关系已归档。",
+      "notFound": "该专家对当前身份不可用。"
+    },
+    "archive": {
+      "title": "确认归档该治理关系？",
+      "description": "仅归档企业治理关系并联动已有授权清理，原生 Agent 保留且不会被删除。",
+      "confirm": "归档"
+    },
+    "taxonomy": {
+      "title": "分类管理",
+      "back": "返回专家治理",
+      "category": "分类",
+      "folder": "文件夹",
+      "tag": "标签",
+      "name": "名称",
+      "newName": "新名称",
+      "empty": "尚未建立条目。",
+      "saved": "分类已更新。"
+    },
+    "context": {
+      "preselected": "已预选专家：{{name}}"
+    },
+    "authz": {
+      "subject": "主体",
+      "permission": "权限",
+      "status": "状态",
+      "revoke": "撤销",
+      "empty": "该专家暂无授权记录。"
+    },
+    "subscriptions": {
+      "employee": "员工",
+      "reason": "理由",
+      "status": "状态",
+      "approve": "通过",
+      "reject": "拒绝",
+      "empty": "该专家暂无订阅申请。"
+    },
+    "resources": {
+      "plan": "资源配置",
+      "assemblies": "会话装配记录",
+      "activeRevision": "生效修订 {{value}}",
+      "draftRevision": "草稿修订 {{value}}",
+      "kind": "类型",
+      "ref": "引用",
+      "required": "必需",
+      "session": "会话",
+      "state": "状态",
+      "revision": "修订",
+      "noItems": "配置中没有资源条目。",
+      "noAssemblies": "暂无会话装配记录。",
+      "unavailable": "运行资源模块未返回该专家的配置。"
+    },
+    "forbidden": {
+      "title": "当前身份无法使用专家治理",
+      "generic": "服务端未授予专家治理访问权限。",
+      "unauthenticated": "没有已验证的管理会话，请从受信管理入口进入。",
+      "missingRole": "当前账号不具备专家管理角色。",
+      "wrongActorContext": "当前会话不在管理链路上，运行员工链路不能管理专家。"
+    },
+    "errors": {
+      "nameRequired": "治理名称必填。",
+      "nameTooLong": "治理名称过长。",
+      "folderCategoryMismatch": "该文件夹属于其他分类。",
+      "agentRequired": "请选择要纳管的 Agent。",
+      "duplicateName": "该名称已存在。",
+      "nativeNameRequired": "原生 Agent 需要名称。",
+      "agentNotVisible": "该对象对当前身份已不可见。",
+      "sharedReadOnly": "共享只读对象不能纳入治理。",
+      "bindingConflict": "该对象已被绑定，或存在冲突关系。",
+      "archivedHistory": "该对象存在归档治理历史，不能按首次纳管处理。",
+      "nativeUnverified": "原生可见性未核实，请在原生列表完整后重试。",
+      "nativeIdentityUnmapped": "原生身份未接通，禁止纳管。",
+      "invalidTaxonomy": "所选归类条目已不存在。",
+      "persistFailed": "治理记录保存失败，原生 Agent 已保留，可从列表重试纳管。",
+      "nativeUnavailable": "原生服务当前不可达。",
+      "nativeForbidden": "原生服务拒绝了该请求。",
+      "nativeCreateFailed": "原生服务拒绝创建该 Agent。",
+      "schemaUnavailable": "无法加载原生 Agent Schema，请重试，不提供简化表单降级。",
+      "forbidden": "服务端拒绝了该操作。",
+      "bindFailed": "纳管失败。",
+      "saveFailed": "保存失败。",
+      "archiveFailed": "归档失败。",
+      "overviewFailed": "无法加载治理摘要。",
+      "downstreamFailed": "无法加载该专家的此模块。",
+      "taxonomyInUse": "仍被 {{count}} 个专家引用，未执行删除。",
+      "taxonomyConflict": "该条目仍在使用中，未执行删除。",
+      "taxonomyFailed": "分类操作失败。"
+    }
+  }
+}

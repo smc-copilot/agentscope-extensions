@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
+from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
+
+ACTIVE_BINDING_INDEX = "uq_experts_active_agent"
+ACTIVE_BINDING_PREDICATE = "deleted_at IS NULL AND status IN ('draft','active')"
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -60,6 +65,91 @@ def _ensure_folder_name_unique(conn: sqlite3.Connection) -> None:
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_folders_category_name "
         "ON folders(category_id, name)"
     )
+
+
+def _ensure_expert_audit(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS expert_audit ("
+        "id TEXT PRIMARY KEY,"
+        "actor_id TEXT NOT NULL,"
+        "action TEXT NOT NULL,"
+        "expert_id TEXT,"
+        "agent_id TEXT,"
+        "result TEXT NOT NULL,"
+        "detail_json TEXT,"
+        "created_at TEXT NOT NULL"
+        ")"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_expert_audit_agent ON expert_audit(agent_id)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_expert_audit_expert ON expert_audit(expert_id)"
+    )
+
+
+def _ensure_binding_conflicts(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS expert_binding_conflicts ("
+        "agent_id TEXT PRIMARY KEY,"
+        "expert_ids_json TEXT NOT NULL,"
+        "detected_at TEXT NOT NULL"
+        ")"
+    )
+
+
+def _ensure_native_owner_column(conn: sqlite3.Connection) -> None:
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(experts)").fetchall()}
+    if "native_owner_id" not in cols:
+        conn.execute("ALTER TABLE experts ADD COLUMN native_owner_id TEXT")
+
+
+def _ensure_active_binding_unique(conn: sqlite3.Connection) -> list[str]:
+    """One active binding per ``agent_id``, or quarantine the existing dupes.
+
+    Returns the conflicting agent ids. Duplicates are never merged or deleted:
+    the unique index is withheld and writes for those agents are blocked until
+    an operator resolves them.
+    """
+    duplicates = conn.execute(
+        "SELECT agent_id FROM experts "
+        f"WHERE {ACTIVE_BINDING_PREDICATE} "
+        "GROUP BY agent_id HAVING COUNT(*) > 1"
+    ).fetchall()
+    conflicting = [row["agent_id"] for row in duplicates]
+    stale = conn.execute("SELECT agent_id FROM expert_binding_conflicts").fetchall()
+    for row in stale:
+        if row["agent_id"] not in conflicting:
+            conn.execute(
+                "DELETE FROM expert_binding_conflicts WHERE agent_id = ?",
+                (row["agent_id"],),
+            )
+    if not conflicting:
+        conn.execute(
+            f"CREATE UNIQUE INDEX IF NOT EXISTS {ACTIVE_BINDING_INDEX} "
+            f"ON experts(agent_id) WHERE {ACTIVE_BINDING_PREDICATE}"
+        )
+        return []
+    detected_at = datetime.now(UTC).isoformat()
+    for agent_id in conflicting:
+        rows = conn.execute(
+            "SELECT expert_id FROM experts "
+            f"WHERE agent_id = ? AND {ACTIVE_BINDING_PREDICATE} "
+            "ORDER BY created_at ASC, expert_id ASC",
+            (agent_id,),
+        ).fetchall()
+        conn.execute(
+            "INSERT INTO expert_binding_conflicts("
+            "agent_id, expert_ids_json, detected_at) VALUES (?,?,?) "
+            "ON CONFLICT(agent_id) DO UPDATE SET "
+            "expert_ids_json = excluded.expert_ids_json",
+            (
+                agent_id,
+                json.dumps([r["expert_id"] for r in rows]),
+                detected_at,
+            ),
+        )
+    return conflicting
 
 
 def migrate(conn: sqlite3.Connection) -> None:
@@ -152,10 +242,24 @@ def migrate(conn: sqlite3.Connection) -> None:
             (7,),
         )
         current = 7
-    # Fresh installs via schema.sql still need the unique index and orphan table
-    # (schema.sql creates the table; unique index is migration-only for upgrades).
+    if current < 8:
+        _ensure_expert_audit(conn)
+        _ensure_binding_conflicts(conn)
+        _ensure_native_owner_column(conn)
+        conn.execute(
+            "INSERT INTO schema_version(version) VALUES (?)",
+            (8,),
+        )
+        current = 8
+    # Fresh installs via schema.sql still need the unique indexes and orphan
+    # table (schema.sql creates tables; unique indexes are migration-only
+    # because an upgraded database may still hold duplicates).
     _ensure_orphan_agents(conn)
     _ensure_folder_name_unique(conn)
+    _ensure_expert_audit(conn)
+    _ensure_binding_conflicts(conn)
+    _ensure_native_owner_column(conn)
+    _ensure_active_binding_unique(conn)
     conn.commit()
 
 

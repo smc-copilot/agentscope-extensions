@@ -13,6 +13,7 @@ from agentscope_extensions.adapters.agentscope.client import AgentScopeClient
 from agentscope_extensions.api.routes_auth import router as auth_router
 from agentscope_extensions.api.routes_authz import router as authz_router
 from agentscope_extensions.api.routes_experts import router as experts_router
+from agentscope_extensions.api.routes_governance import router as governance_router
 from agentscope_extensions.api.routes_invocation import router as invocation_router
 from agentscope_extensions.api.routes_resources import router as resources_router
 from agentscope_extensions.api.routes_sessions import router as sessions_router
@@ -24,6 +25,7 @@ from agentscope_extensions.authz.service import AuthzService
 from agentscope_extensions.authz.store import AuthzStore
 from agentscope_extensions.config import Settings, get_settings
 from agentscope_extensions.experts.db import ConnectionGuard, connect, migrate
+from agentscope_extensions.experts.governance import GovernanceService
 from agentscope_extensions.experts.service import ExpertService
 from agentscope_extensions.experts.store import ExpertStore
 from agentscope_extensions.resources.assembly_service import AssemblyService
@@ -138,11 +140,14 @@ def create_app(
     app.state.jwt_verifier = verifier
     app.state.agentscope_client = as_client
     app.state.expert_store = store
+    governance_service = GovernanceService(store, as_client, settings)
+    app.state.governance_service = governance_service
     app.state.expert_service = ExpertService(
         store,
         as_client,
         settings,
         authz_service=authz_service,
+        governance=governance_service,
     )
     app.state.authz_store = authz_store
     app.state.authz_service = authz_service
@@ -158,6 +163,7 @@ def create_app(
     app.include_router(authz_router)
     app.include_router(sessions_router)
     app.include_router(experts_router)
+    app.include_router(governance_router)
     app.include_router(taxonomies_router)
     app.include_router(invocation_router)
     app.include_router(resources_router)
