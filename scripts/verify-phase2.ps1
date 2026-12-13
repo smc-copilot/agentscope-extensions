@@ -15,8 +15,9 @@ if ($Build) { $args += '-Build' }
 if ($E2E) { $args += '-E2E' }
 & powershell.exe -NoProfile -ExecutionPolicy Bypass @args
 $code = $LASTEXITCODE
-python -m pytest tests/unit/test_phase2_authz.py tests/unit/test_phase2_runtime.py -q --tb=line
+python -m pytest tests/unit/test_phase2_authz.py tests/unit/test_phase2_runtime.py tests/unit/test_platform_members.py -q --tb=line
 if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
 python scripts/verify_phase2_site.py --preflight --report-dir deliverables/phase-02/v1.2/evidence
+Write-Host "site preflight exit=$LASTEXITCODE (reported separately from the local gate)"
 if ($code -ne 0) { exit $code }
 exit 0

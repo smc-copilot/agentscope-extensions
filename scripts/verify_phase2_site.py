@@ -32,59 +32,94 @@ DEPENDENCIES = {
 }
 
 
-def _status(case_id: str, suite: str) -> str:
-    if not os.environ.get("ASEXT_SITE_BASE_URL"):
-        return "BLOCKED"
-    if case_id == "S2-12" and not os.environ.get("ASEXT_HINDSIGHT_BASE_URL"):
-        return "BLOCKED"
-    if suite == "preflight":
-        return "NOT_RUN"
-    return "NOT_RUN"
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument(
-        "--suite", choices=["core", "isolation", "revocation", "memory"]
+        "--suite",
+        choices=["members", "core", "isolation", "revocation", "memory"],
     )
     parser.add_argument("--report-dir", default="deliverables/phase-02/v1.2/evidence")
     args = parser.parse_args()
     suite = "preflight" if args.preflight else (args.suite or "core")
     report = Path(args.report_dir)
     report.mkdir(parents=True, exist_ok=True)
-    rows = []
-    for case_id in CASES:
-        rows.append(
-            {
-                "id": case_id,
-                "suite": suite,
-                "status": _status(case_id, suite),
-                "dependency": DEPENDENCIES[case_id],
-                "checked_at": datetime.now(UTC).isoformat(),
-            }
-        )
+    rows = [_case(case_id, suite) for case_id in _selected(suite)]
+    path = report / "acceptance_manifest.json"
+    previous = []
+    if path.exists():
+        try:
+            previous = json.loads(path.read_text(encoding="utf-8")).get("cases", [])
+        except json.JSONDecodeError:
+            previous = []
+    kept = [row for row in previous if row.get("suite") != suite]
     manifest = {
         "generated_at": datetime.now(UTC).isoformat(),
         "site_configured": bool(os.environ.get("ASEXT_SITE_BASE_URL")),
-        "cases": rows,
+        "cases": kept + rows,
     }
-    (report / "acceptance_manifest.json").write_text(
-        json.dumps(manifest, indent=2),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     invocations = report / "invocations.jsonl"
     if not invocations.exists():
         invocations.write_text("", encoding="utf-8")
-    print(
-        json.dumps(
-            {
-                "report": str(report),
-                "blocked": sum(1 for row in rows if row["status"] == "BLOCKED"),
-            }
-        )
-    )
+    blocked = sum(1 for row in rows if row["status"] == "BLOCKED")
+    failed = sum(1 for row in rows if row["status"] == "FAIL")
+    print(json.dumps({"suite": suite, "blocked": blocked, "failed": failed}))
+    if failed:
+        return 1
+    if any(row["status"] != "PASS" for row in rows):
+        return 2
     return 0
+
+
+def _selected(suite: str) -> list[str]:
+    if suite == "members":
+        return [f"UM-{index:02d}" for index in range(1, 11)]
+    if suite == "preflight":
+        return ["preflight"]
+    return CASES
+
+
+def _case(case_id: str, suite: str) -> dict:
+    status, detail = _run(case_id, suite)
+    return {
+        "id": case_id,
+        "suite": suite,
+        "status": status,
+        "detail": detail,
+        "dependency": DEPENDENCIES.get(case_id, "site session and target expert"),
+        "checked_at": datetime.now(UTC).isoformat(),
+    }
+
+
+def _run(case_id: str, suite: str) -> tuple[str, str]:
+    base = os.environ.get("ASEXT_SITE_BASE_URL", "").rstrip("/")
+    if suite == "preflight":
+        if not base:
+            return "BLOCKED", "ASEXT_SITE_BASE_URL is not set"
+        return _probe(base)
+    if not base:
+        return "BLOCKED", "ASEXT_SITE_BASE_URL is not set"
+    if suite == "memory" and not os.environ.get("ASEXT_HINDSIGHT_BASE_URL"):
+        return "BLOCKED", "ASEXT_HINDSIGHT_BASE_URL is not set"
+    if suite in {"members", "core", "isolation", "revocation"} and not (
+        os.environ.get("ASEXT_SITE_ADMIN_TOKEN")
+        and os.environ.get("ASEXT_SITE_DEV_TOKEN")
+    ):
+        return "BLOCKED", "site admin and developer sessions are not configured"
+    return "NOT_RUN", "selected suite has no automated assertion for this case yet"
+
+
+def _probe(base: str) -> tuple[str, str]:
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(f"{base}/health", timeout=10) as response:
+            if response.status != 200:
+                return "FAIL", f"health status {response.status}"
+    except Exception as exc:  # noqa: BLE001
+        return "FAIL", f"health probe failed: {exc}"
+    return "PASS", "health endpoint answered"
 
 
 if __name__ == "__main__":

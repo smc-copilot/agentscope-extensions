@@ -11,7 +11,13 @@
       "edit": "编辑",
       "suspend": "停用",
       "restore": "恢复",
-      "expert": "委派的专家"
+      "expert": "委派的专家",
+      "refresh": "刷新映射",
+      "audit": "审计",
+      "mapping": "映射",
+      "gateOff": "成员门禁未开启。成员表可以保存，但当前登录角色仍来自受信入口，直到 ASEXT_MEMBER_GATE=on。",
+      "clearDelegations": "撤销该成员的全部专家委派？",
+      "cancelled": "已取消编辑"
     },
     "tabs": {
       "all": "全部",

@@ -208,8 +208,10 @@ class MemberService:
         mapping = self._mapping_status(external_subject)
         with self._guard.lock:
             conn = self._guard.conn
-            conn.execute("BEGIN")
+            conn.execute("BEGIN IMMEDIATE")
             try:
+                for expert_id in wanted_experts:
+                    self._require_delegable(conn, expert_id)
                 conn.execute(
                     "INSERT INTO platform_member("
                     "member_id, identity_source, external_subject, display_name, "
@@ -270,70 +272,67 @@ class MemberService:
             )
         next_roles = current["platform_roles"] if roles is None else roles
         next_status = current["status"] if status is None else status
+        touch_experts = expert_ids is not None
         next_experts = current["expert_ids"] if expert_ids is None else expert_ids
         self._validate_roles(next_roles)
         if next_status not in ("active", "suspended"):
             raise MemberError("invalid member status", status_code=422)
-        if (
-            "platform_admin" in current["platform_roles"]
-            and current["status"] == "active"
-            and (next_status != "active" or "platform_admin" not in next_roles)
-            and self.active_admin_count(excluding=member_id) == 0
-        ):
-            raise MemberError(
-                "cannot remove the last platform admin",
-                status_code=409,
-                error_code="LAST_ADMIN",
-            )
         now = self._now()
         version = int(current["version"]) + 1
         with self._guard.lock:
             conn = self._guard.conn
-            conn.execute("BEGIN")
+            conn.execute("BEGIN IMMEDIATE")
             try:
+                if touch_experts:
+                    for expert_id in next_experts:
+                        self._require_delegable(conn, expert_id)
+                if (
+                    "platform_admin" in current["platform_roles"]
+                    and current["status"] == "active"
+                    and (next_status != "active" or "platform_admin" not in next_roles)
+                    and self._other_active_admins(conn, member_id) == 0
+                ):
+                    raise MemberError(
+                        "cannot remove the last platform admin",
+                        status_code=409,
+                        error_code="LAST_ADMIN",
+                    )
                 changed = conn.execute(
                     "UPDATE platform_member SET status = ?, version = ?, "
                     "updated_at = ? WHERE member_id = ? AND version = ?",
                     (next_status, version, now, member_id, expected_version),
                 ).rowcount
                 if changed != 1:
-                    conn.execute("ROLLBACK")
                     raise MemberError(
                         "member version conflict",
                         status_code=409,
                         error_code="VERSION_CONFLICT",
                     )
-                conn.execute(
-                    "UPDATE platform_member_role SET status = 'revoked', "
-                    "updated_at = ? WHERE member_id = ? AND status = 'active'",
-                    (now, member_id),
-                )
-                conn.execute(
-                    "UPDATE expert_delegation SET status = 'revoked', "
-                    "revoked_at = ?, updated_at = ? "
-                    "WHERE member_id = ? AND status = 'active'",
-                    (now, now, member_id),
-                )
-                self._replace_children(
-                    conn,
-                    member_id,
-                    next_roles,
-                    next_experts,
-                    actor.subject,
-                    now,
-                )
+                self._sync_roles(conn, member_id, next_roles, actor.subject, now)
+                if touch_experts:
+                    self._sync_delegations(
+                        conn, member_id, next_experts, actor.subject, now
+                    )
                 self._audit(conn, member_id, actor.subject, "updated", reason, now)
+                conn.execute(
+                    "INSERT INTO outbox_event("
+                    "event_id, aggregate_id, event_type, payload_json, created_at"
+                    ") VALUES (?,?,?,?,?)",
+                    (
+                        new_id("out"),
+                        member_id,
+                        "member.updated",
+                        json.dumps({"status": next_status, "roles": next_roles}),
+                        now,
+                    ),
+                )
                 conn.execute("COMMIT")
             except MemberError:
+                conn.execute("ROLLBACK")
                 raise
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
-        self._store.enqueue_outbox(
-            member_id,
-            "member.updated",
-            {"status": next_status, "roles": next_roles},
-        )
         return self.get(member_id)
 
     def refresh_identity(self, member_id: str, *, actor: Principal) -> dict[str, Any]:
@@ -341,9 +340,7 @@ class MemberService:
         subject = str(current["external_subject"])
         directory = self._store.get_employee(subject)
         now = self._now()
-        mapping = (
-            "unverifiable" if directory is None else self._mapping_status(subject)
-        )
+        mapping = "unverifiable" if directory is None else self._mapping_status(subject)
         with self._guard.lock:
             self._guard.conn.execute(
                 "UPDATE platform_member SET mapping_status = ?, "
@@ -491,6 +488,103 @@ class MemberService:
                     status_code=422,
                     error_code="INVALID_PLATFORM_ROLE",
                 )
+
+    def _other_active_admins(self, conn: Any, member_id: str) -> int:
+        row = conn.execute(
+            "SELECT COUNT(DISTINCT m.member_id) AS n FROM platform_member m "
+            "JOIN platform_member_role r ON r.member_id = m.member_id "
+            "WHERE m.status = 'active' AND r.status = 'active' "
+            "AND r.role = 'platform_admin' AND m.member_id != ?",
+            (member_id,),
+        ).fetchone()
+        return int(row["n"])
+
+    def _require_delegable(self, conn: Any, expert_id: str) -> None:
+        row = conn.execute(
+            "SELECT status, deleted_at FROM experts WHERE expert_id = ?",
+            (expert_id,),
+        ).fetchone()
+        if row is None or row["deleted_at"] or row["status"] == "archived":
+            raise MemberError(
+                f"expert {expert_id} cannot be delegated",
+                status_code=422,
+                error_code="EXPERT_NOT_DELEGABLE",
+            )
+
+    def _sync_roles(
+        self,
+        conn: Any,
+        member_id: str,
+        roles: list[str],
+        actor: str,
+        now: str,
+    ) -> None:
+        current = {
+            str(row["role"])
+            for row in conn.execute(
+                "SELECT role FROM platform_member_role "
+                "WHERE member_id = ? AND status = 'active'",
+                (member_id,),
+            ).fetchall()
+        }
+        wanted = set(roles)
+        for role in current - wanted:
+            conn.execute(
+                "UPDATE platform_member_role SET status = 'revoked', updated_at = ? "
+                "WHERE member_id = ? AND role = ? AND status = 'active'",
+                (now, member_id, role),
+            )
+        for role in wanted - current:
+            conn.execute(
+                "INSERT INTO platform_member_role("
+                "id, member_id, role, granted_by, status, created_at, updated_at"
+                ") VALUES (?,?,?,?,?,?,?)",
+                (new_id("mrole"), member_id, role, actor, "active", now, now),
+            )
+
+    def _sync_delegations(
+        self,
+        conn: Any,
+        member_id: str,
+        expert_ids: list[str],
+        actor: str,
+        now: str,
+    ) -> None:
+        current = {
+            str(row["expert_id"])
+            for row in conn.execute(
+                "SELECT expert_id FROM expert_delegation "
+                "WHERE member_id = ? AND status = 'active'",
+                (member_id,),
+            ).fetchall()
+        }
+        wanted = set(expert_ids)
+        for expert_id in current - wanted:
+            conn.execute(
+                "UPDATE expert_delegation SET status = 'revoked', revoked_at = ?, "
+                "updated_at = ? WHERE member_id = ? AND expert_id = ? "
+                "AND status = 'active'",
+                (now, now, member_id, expert_id),
+            )
+        for expert_id in wanted - current:
+            conn.execute(
+                "INSERT INTO expert_delegation("
+                "id, member_id, expert_id, status, granted_by, "
+                "valid_from, valid_until, revoked_at, created_at, updated_at"
+                ") VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    new_id("del"),
+                    member_id,
+                    expert_id,
+                    "active",
+                    actor,
+                    None,
+                    None,
+                    None,
+                    now,
+                    now,
+                ),
+            )
 
     def _replace_children(
         self,

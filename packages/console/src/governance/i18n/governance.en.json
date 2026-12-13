@@ -11,7 +11,13 @@
       "edit": "Edit",
       "suspend": "Suspend",
       "restore": "Restore",
-      "expert": "Delegated expert id"
+      "expert": "Delegated expert id",
+      "refresh": "Refresh mapping",
+      "audit": "Audit",
+      "mapping": "Mapping",
+      "gateOff": "Member gate is off. Saved roles stay in the member table, but the signed-in role still comes from the trusted entry until ASEXT_MEMBER_GATE=on.",
+      "clearDelegations": "Remove every expert delegation for this member?",
+      "cancelled": "Edit cancelled"
     },
     "tabs": {
       "all": "All",

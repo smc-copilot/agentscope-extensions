@@ -65,7 +65,6 @@ def test_open_member_is_idempotent_and_conflict(tmp_path) -> None:
         json={
             "external_subject": "user-dev",
             "roles": ["expert_developer"],
-            "expert_ids": ["exp_1"],
             "reason": "open",
         },
     )
@@ -76,7 +75,6 @@ def test_open_member_is_idempotent_and_conflict(tmp_path) -> None:
         json={
             "external_subject": "user-dev",
             "roles": ["expert_developer"],
-            "expert_ids": ["exp_1"],
             "reason": "open",
         },
     )
@@ -136,6 +134,80 @@ def test_developer_cannot_open_members_and_last_admin_is_kept(tmp_path) -> None:
     )
     assert blocked.status_code == 409
     assert blocked.json()["detail"]["error_code"] == "LAST_ADMIN"
+
+
+def test_patch_keeps_delegations_until_they_are_changed(tmp_path) -> None:
+    from agentscope_extensions.adapters.agentscope.client import NativeListResult
+
+    client = _app(tmp_path)
+    admin = _token(client, "user-admin", [Role.PLATFORM_ADMIN], ActorContext.ADMIN)
+
+    def listed(*_a, **_k):
+        return NativeListResult(
+            state="ok",
+            complete=True,
+            agents=[
+                {
+                    "id": "agent-1",
+                    "name": "E1",
+                    "user_id": "user-admin",
+                    "editable": True,
+                },
+                {
+                    "id": "agent-2",
+                    "name": "E2",
+                    "user_id": "user-admin",
+                    "editable": True,
+                },
+            ],
+            visible_count=2,
+        )
+
+    client.app.state.agentscope_client.list_agents_result = listed
+    ids = []
+    for name, agent_id in (("E1", "agent-1"), ("E2", "agent-2")):
+        created_expert = client.post(
+            "/api/v1/experts",
+            headers=_auth(admin),
+            json={"name": name, "mode": "bind_existing", "agent_id": agent_id},
+        )
+        assert created_expert.status_code in (200, 201), created_expert.text
+        ids.append(created_expert.json()["expert_id"])
+    client.app.state.authz_store.upsert_employee("user-dev", display_name="Dev")
+    created = client.post(
+        "/api/v1/platform-members",
+        headers=_auth(admin),
+        json={
+            "external_subject": "user-dev",
+            "roles": ["expert_developer"],
+            "expert_ids": ids,
+            "reason": "two",
+        },
+    )
+    assert created.status_code == 201, created.text
+    member_id = created.json()["member_id"]
+    kept = client.patch(
+        f"/api/v1/platform-members/{member_id}",
+        headers=_auth(admin),
+        json={
+            "expected_version": created.json()["version"],
+            "roles": ["expert_developer"],
+            "reason": "role only",
+        },
+    )
+    assert kept.status_code == 200, kept.text
+    assert set(kept.json()["expert_ids"]) == set(ids)
+    one = client.patch(
+        f"/api/v1/platform-members/{member_id}",
+        headers=_auth(admin),
+        json={
+            "expected_version": kept.json()["version"],
+            "expert_ids": [ids[1]],
+            "reason": "drop one",
+        },
+    )
+    assert one.status_code == 200, one.text
+    assert one.json()["expert_ids"] == [ids[1]]
 
 
 def test_suspended_member_cannot_invoke(tmp_path) -> None:
