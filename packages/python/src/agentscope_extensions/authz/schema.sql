@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS subscription_request (
     expert_id TEXT NOT NULL,
     reason TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL,
+    requested_permissions TEXT,
+    approved_permissions TEXT,
+    expires_at TEXT,
+    valid_until TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -150,3 +154,11 @@ CREATE TABLE IF NOT EXISTS revoke_barrier (
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_revoke_barrier
     ON revoke_barrier(subject_type, subject_id, expert_id, permission);
+
+CREATE TABLE IF NOT EXISTS employee_native_mapping (
+    employee_id TEXT PRIMARY KEY,
+    native_user_id TEXT NOT NULL,
+    source TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);

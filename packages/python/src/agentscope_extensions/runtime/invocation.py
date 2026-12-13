@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
@@ -13,12 +14,17 @@ from agentscope_extensions.adapters.agentscope.client import (
     AgentScopeClient,
     AgentScopeError,
 )
-from agentscope_extensions.auth.native_user_map import resolve_native_user_id
+from agentscope_extensions.auth.native_user_map import (
+    EmployeeNativeMappingMissing,
+    forwarded_native_user_id,
+    resolve_native_user_id,
+)
 from agentscope_extensions.auth.principal import Principal
 from agentscope_extensions.authz.models import Permission, SessionBinding
 from agentscope_extensions.authz.service import AuthzError, AuthzService
 from agentscope_extensions.authz.store import AuthzStore
-from agentscope_extensions.experts.models import Expert
+from agentscope_extensions.config import Settings
+from agentscope_extensions.experts.models import Expert, ExpertStatus
 from agentscope_extensions.experts.store import ExpertStore
 from agentscope_extensions.runtime.models import (
     CreateInvocationBody,
@@ -40,6 +46,10 @@ AssemblyHook = Callable[
     [Principal, Expert, SessionBinding],
     str,
 ]
+
+
+def _input_digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _default_assembly_hook(
@@ -75,6 +85,7 @@ class InvocationService:
         *,
         assembly_hook: AssemblyHook | None = None,
         default_wait_timeout: float = 120.0,
+        settings: Settings | None = None,
     ) -> None:
         self._store = store
         self._authz = authz
@@ -84,6 +95,7 @@ class InvocationService:
         self._authz_store = authz_store
         self._assembly_hook = assembly_hook or _default_assembly_hook
         self._default_wait_timeout = default_wait_timeout
+        self._settings = settings
 
     def get_invocation(
         self,
@@ -111,7 +123,9 @@ class InvocationService:
                     if view.status != InvocationStatus.COMPLETED:
                         return view
                     record = self._store.get(invocation_id) or record
-                except InvocationError:
+                except InvocationError as exc:
+                    if exc.status_code == 403:
+                        raise
                     record = self._store.get(invocation_id) or record
         if record.status == InvocationStatus.COMPLETED:
             try:
@@ -130,30 +144,20 @@ class InvocationService:
         body: CreateInvocationBody,
     ) -> InvocationView:
         request_id = body.request_id or str(uuid4())
+        digest = _input_digest(body.input)
         existing = self._store.get_by_request_id(request_id)
         if existing is not None:
-            if existing.employee_id != principal.subject:
-                raise InvocationError("request_id conflict", status_code=409)
-            if existing.status == InvocationStatus.COMPLETED:
-                return self.get_invocation(principal, existing.invocation_id)
-            return InvocationView.from_record(existing)
+            return self._replay_invocation(
+                principal,
+                existing,
+                digest=digest,
+                session_id=existing.session_id,
+            )
 
-        try:
-            self._authz.ensure_can(principal, body.expert_id, Permission.INVOKE)
-        except AuthzError as exc:
-            raise InvocationError(str(exc), status_code=403) from exc
-
-        expert = self._experts.get_expert(body.expert_id)
-        if expert is None:
-            raise InvocationError("expert not found", status_code=404)
-        if expert.deleted_at is not None:
-            raise InvocationError("expert not found", status_code=404)
-
+        expert = self._require_active_expert(body.expert_id)
+        self._ensure_invoke(principal, body.expert_id)
         agent_id = expert.agent_id
-        native_user_id = resolve_native_user_id(
-            principal.subject,
-            self._authz_store,
-        )
+        native_user_id = self._native_user(principal)
         sub_v, exp_v = self._authz_store.get_versions(
             principal.subject,
             body.expert_id,
@@ -177,6 +181,8 @@ class InvocationService:
             auth_version=auth_version,
             session_id=binding.session_id,
             native_session_id=native_session_id,
+            input_digest=digest,
+            app_id=principal.app_id,
         )
         self._store.insert(record)
 
@@ -205,14 +211,18 @@ class InvocationService:
                 error_code=exc.error_code,
             ) from exc
 
-        expert = self._experts.get_expert(binding.expert_id)
-        if expert is None:
-            raise InvocationError("expert not found", status_code=404)
-
-        native_user_id = resolve_native_user_id(
-            principal.subject,
-            self._authz_store,
-        )
+        self._require_active_expert(binding.expert_id)
+        native_user_id = self._native_user(principal)
+        digest = _input_digest(body.input)
+        if body.request_id:
+            existing = self._store.get_by_request_id(body.request_id)
+            if existing is not None:
+                return self._replay_invocation(
+                    principal,
+                    existing,
+                    digest=digest,
+                    session_id=session_id,
+                )
         try:
             native_session_id = self._sessions.ensure_native_session(
                 binding,
@@ -226,7 +236,7 @@ class InvocationService:
                 error_code=exc.error_code,
             ) from exc
 
-        request_id = str(uuid4())
+        request_id = body.request_id or str(uuid4())
         sub_v, exp_v = self._authz_store.get_versions(
             principal.subject,
             binding.expert_id,
@@ -240,6 +250,8 @@ class InvocationService:
             auth_version=pack_auth_version(sub_v, exp_v),
             session_id=binding.session_id,
             native_session_id=native_session_id,
+            input_digest=digest,
+            app_id=principal.app_id,
         )
         self._store.insert(record)
 
@@ -252,6 +264,73 @@ class InvocationService:
             wait_for_result=body.wait_for_result,
             timeout_seconds=body.timeout_seconds,
         )
+
+    def _replay_invocation(
+        self,
+        principal: Principal,
+        existing: InvocationRecord,
+        *,
+        digest: str,
+        session_id: str | None,
+    ) -> InvocationView:
+        if existing.employee_id != principal.subject:
+            raise InvocationError("request_id conflict", status_code=409)
+        if session_id is not None and existing.session_id not in (None, session_id):
+            raise InvocationError(
+                "request_id conflict",
+                status_code=409,
+                error_code="IDEMPOTENCY_CONFLICT",
+            )
+        if existing.input_digest and existing.input_digest != digest:
+            raise InvocationError(
+                "request_id reused with a different input",
+                status_code=409,
+                error_code="IDEMPOTENCY_CONFLICT",
+            )
+        self._require_active_expert(existing.expert_id)
+        self._ensure_invoke(principal, existing.expert_id)
+        if existing.status == InvocationStatus.COMPLETED:
+            return self.get_invocation(principal, existing.invocation_id)
+        return InvocationView.from_record(existing)
+
+    def _require_active_expert(self, expert_id: str) -> Expert:
+        expert = self._experts.get_expert(expert_id, include_archived=True)
+        if expert is None:
+            raise InvocationError("expert not found", status_code=404)
+        if expert.status != ExpertStatus.ACTIVE:
+            raise InvocationError(
+                "expert is not active",
+                status_code=403,
+                error_code="EXPERT_NOT_ACTIVE",
+            )
+        if expert.deleted_at is not None:
+            raise InvocationError("expert not found", status_code=404)
+        return expert
+
+    def _ensure_invoke(self, principal: Principal, expert_id: str) -> None:
+        try:
+            self._authz.ensure_can(principal, expert_id, Permission.INVOKE)
+        except AuthzError as exc:
+            raise InvocationError(
+                str(exc),
+                status_code=exc.status_code or 403,
+                error_code=exc.error_code or "AUTH_REVOKED",
+            ) from exc
+
+    def _native_user(self, principal: Principal) -> str:
+        try:
+            return resolve_native_user_id(
+                principal.subject,
+                self._authz_store,
+                settings=self._settings,
+                forwarded_native_user_id=forwarded_native_user_id(principal),
+            )
+        except EmployeeNativeMappingMissing as exc:
+            raise InvocationError(
+                str(exc),
+                status_code=403,
+                error_code=EmployeeNativeMappingMissing.error_code,
+            ) from exc
 
     def _resolve_session(
         self,
@@ -417,11 +496,7 @@ class InvocationService:
             )
             self._authz.ensure_can(principal, record.expert_id, Permission.INVOKE)
         except AuthzError as exc:
-            self._revoke_runtime(record, record.native_session_id)
-            record.status = InvocationStatus.REVOKED
-            record.error_code = "AUTH_REVOKED"
-            record.result_summary = None
-            self._store.update(record)
+            self._mark_delivery_blocked(record, record.native_session_id)
             raise InvocationError(
                 str(exc), status_code=403, error_code="AUTH_REVOKED"
             ) from exc
@@ -450,11 +525,7 @@ class InvocationService:
                         principal, record.expert_id, Permission.INVOKE
                     )
                 except AuthzError as revoked:
-                    self._revoke_runtime(record, record.native_session_id)
-                    record.status = InvocationStatus.REVOKED
-                    record.error_code = "AUTH_REVOKED"
-                    record.result_summary = None
-                    record = self._store.update(record)
+                    self._mark_delivery_blocked(record, record.native_session_id)
                     raise InvocationError(
                         str(revoked), status_code=403, error_code="AUTH_REVOKED"
                     ) from revoked
@@ -485,11 +556,7 @@ class InvocationService:
                         principal, record.expert_id, Permission.INVOKE
                     )
                 except AuthzError as revoked:
-                    self._revoke_runtime(record, record.native_session_id)
-                    record.status = InvocationStatus.REVOKED
-                    record.error_code = "AUTH_REVOKED"
-                    record.result_summary = None
-                    self._store.update(record)
+                    self._mark_delivery_blocked(record, record.native_session_id)
                     raise InvocationError(
                         str(revoked), status_code=403, error_code="AUTH_REVOKED"
                     ) from revoked
@@ -592,11 +659,12 @@ class InvocationService:
         )
         return message_id, chat_response
 
-    def _revoke_runtime(
+    def _mark_delivery_blocked(
         self,
         record: InvocationRecord,
         native_session_id: str,
     ) -> None:
+        stop_status = "delivery_blocked"
         try:
             self._agentscope.interrupt_session(
                 record.native_user_id,
@@ -609,3 +677,18 @@ class InvocationService:
                 native_session_id,
                 exc_info=True,
             )
+        else:
+            stop_status = "native_interrupted"
+        record.status = InvocationStatus.REVOKED
+        record.error_code = "AUTH_REVOKED"
+        record.result_summary = json.dumps(
+            {"stop_status": stop_status, "reason": "AUTH_REVOKED"}
+        )
+        self._store.update(record)
+
+    def _revoke_runtime(
+        self,
+        record: InvocationRecord,
+        native_session_id: str,
+    ) -> None:
+        self._mark_delivery_blocked(record, native_session_id)

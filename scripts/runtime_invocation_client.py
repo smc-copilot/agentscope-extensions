@@ -11,6 +11,31 @@ import urllib.error
 import urllib.request
 
 
+def _headers(token: str) -> dict[str, str]:
+    """Prefer a trusted forward from the environment. Never print secrets."""
+    proof = os.environ.get("ASEXT_IDENTITY_FORWARD_SECRET", "")
+    subject = os.environ.get("ASEXT_USER_SUBJECT", "")
+    headers = {"Accept": "application/json"}
+    if proof and subject:
+        headers["X-AS-Identity-Proof"] = proof
+        headers["X-AS-User-Subject"] = subject
+        headers["X-AS-User-Roles"] = os.environ.get("ASEXT_USER_ROLES", "employee")
+        headers["X-AS-Actor-Context"] = os.environ.get("ASEXT_ACTOR_CONTEXT", "runtime")
+        if os.environ.get("ASEXT_NATIVE_USER_ID"):
+            headers["X-AS-Native-User-Id"] = os.environ["ASEXT_NATIVE_USER_ID"]
+        if os.environ.get("ASEXT_APP_ID"):
+            headers["X-AS-App-Id"] = os.environ["ASEXT_APP_ID"]
+        if os.environ.get("ASEXT_USER_DEPT"):
+            headers["X-AS-User-Dept"] = os.environ["ASEXT_USER_DEPT"]
+        return headers
+    if not token:
+        raise SystemExit(
+            "set ASEXT_IDENTITY_FORWARD_SECRET and ASEXT_USER_SUBJECT, or a token"
+        )
+    headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
 def _request(
     method: str,
     url: str,
@@ -18,10 +43,7 @@ def _request(
     body: dict | None = None,
 ) -> tuple[int, dict | str]:
     data = None
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/json",
-    }
+    headers = _headers(token)
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -65,11 +87,21 @@ def main() -> int:
     msg = sub.add_parser("message", help="POST /api/v1/sessions/{id}/messages")
     msg.add_argument("session_id")
     msg.add_argument("--input", required=True)
+    msg.add_argument("--request-id", default=None)
     msg.add_argument("--no-wait", action="store_true")
 
+    sub.add_parser("catalog", help="GET /api/v1/experts/catalog")
+    subscribe = sub.add_parser("subscribe", help="POST /api/v1/subscription-requests")
+    subscribe.add_argument("--expert-id", required=True)
+    subscribe.add_argument("--reason", default="")
+
     args = parser.parse_args()
-    if not args.token:
-        print("ASEXT_RUNTIME_TOKEN or --token required", file=sys.stderr)
+    forwarded = bool(
+        os.environ.get("ASEXT_IDENTITY_FORWARD_SECRET")
+        and os.environ.get("ASEXT_USER_SUBJECT")
+    )
+    if not args.token and not forwarded:
+        print("set forwarded identity env or ASEXT_RUNTIME_TOKEN", file=sys.stderr)
         return 2
 
     base = args.base_url.rstrip("/")
@@ -95,12 +127,24 @@ def main() -> int:
             f"{base}/api/v1/invocations/{args.invocation_id}",
             args.token,
         )
+    elif args.cmd == "catalog":
+        status, payload = _request("GET", f"{base}/api/v1/experts/catalog", args.token)
+    elif args.cmd == "subscribe":
+        status, payload = _request(
+            "POST",
+            f"{base}/api/v1/subscription-requests",
+            args.token,
+            {"expert_id": args.expert_id, "reason": args.reason},
+        )
     else:
+        body = {"input": args.input, "wait_for_result": not args.no_wait}
+        if args.request_id:
+            body["request_id"] = args.request_id
         status, payload = _request(
             "POST",
             f"{base}/api/v1/sessions/{args.session_id}/messages",
             args.token,
-            {"input": args.input, "wait_for_result": not args.no_wait},
+            body,
         )
 
     print(json.dumps({"status": status, "body": payload}, indent=2))

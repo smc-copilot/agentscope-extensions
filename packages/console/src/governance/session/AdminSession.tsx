@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ReactNode } from "react";
 import { Outlet } from "react-router-dom";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -56,6 +57,10 @@ export const ME_QUERY_KEY = ["governance", "me"] as const;
 
 export function isGovernanceAdmin(me: MeResponse): boolean {
   return me.can_manage_experts && me.actor_context === "admin";
+}
+
+export function isApproverOnly(me: MeResponse): boolean {
+  return Boolean(me.can_approve) && me.actor_context === "admin" && !me.can_manage_experts;
 }
 
 /**
@@ -131,6 +136,24 @@ export function RequireGovernance() {
       <Outlet />
     </AdminSessionContext.Provider>
   );
+}
+
+export function RequireApprover({ children }: { children: ReactNode }) {
+  const { data, error, isPending } = useMe();
+  if (isPending) {
+    return (
+      <div className="flex flex-col gap-3 p-6">
+        <Skeleton className="h-8 w-48" />
+      </div>
+    );
+  }
+  const allowed =
+    data?.actor_context === "admin" &&
+    (Boolean(data.can_approve) || data.can_manage_experts);
+  if (!allowed) {
+    return <ForbiddenPage reasonKey={forbiddenReasonKey(error, data)} />;
+  }
+  return <>{children}</>;
 }
 
 function forbiddenReasonKey(error: unknown, me: MeResponse | undefined): string {

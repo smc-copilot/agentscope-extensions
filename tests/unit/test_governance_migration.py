@@ -1,4 +1,4 @@
-"""Schema v8: active-binding uniqueness, conflict quarantine, audit table."""
+"""Schema v9: active-binding uniqueness plus phase-2 columns."""
 
 from __future__ import annotations
 
@@ -60,14 +60,20 @@ def _insert_expert(
     conn.commit()
 
 
-def test_fresh_database_is_version_8_with_active_unique_index(tmp_path: Path) -> None:
+def test_fresh_database_is_current_schema(tmp_path: Path) -> None:
     conn = connect(tmp_path / "fresh.db")
     migrate(conn)
 
     version = conn.execute("SELECT MAX(version) AS v FROM schema_version").fetchone()[
         "v"
     ]
-    assert version == SCHEMA_VERSION == 8
+    assert version == SCHEMA_VERSION == 9
+    assert "employee_native_mapping" in _tables(conn)
+    assert "requested_permissions" in _columns(conn, "subscription_request")
+    assert "approved_permissions" in _columns(conn, "subscription_request")
+    assert "valid_until" in _columns(conn, "subscription_request")
+    assert "input_digest" in _columns(conn, "invocation")
+    assert "app_id" in _columns(conn, "invocation")
     assert ACTIVE_INDEX in _indexes(conn)
     assert "expert_audit" in _tables(conn)
     assert "expert_binding_conflicts" in _tables(conn)

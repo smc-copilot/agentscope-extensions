@@ -34,8 +34,10 @@ from agentscope_extensions.resources.mcp_proxy import router as mcp_proxy_router
 from agentscope_extensions.resources.plan_service import PlanService
 from agentscope_extensions.resources.store import ResourceStore
 from agentscope_extensions.runtime.invocation import InvocationService
+from agentscope_extensions.runtime.memory import HindsightClient
 from agentscope_extensions.runtime.store import InvocationStore
 from agentscope_extensions.sessions.binding import SessionBindingService
+from agentscope_extensions.storage.postgres import open_postgres
 
 
 def _build_agentscope_client(settings: Settings) -> AgentScopeClient:
@@ -63,12 +65,14 @@ def create_app(
         Settings.model_validate(settings.model_dump())
 
     db_path = sqlite_path or settings.sqlite_path
-    conn = connect(db_path)
-    migrate(conn)
+    if settings.storage_backend == "postgresql":
+        conn = open_postgres(settings.database_url)
+    else:
+        conn = connect(db_path)
+        migrate(conn)
     guard = ConnectionGuard(conn)
     store = ExpertStore(guard)
     authz_store = AuthzStore(guard)
-    authz_service = AuthzService(authz_store, AuthzDecisionService(authz_store))
     redis_client = None
     if settings.redis_url:
         try:
@@ -77,7 +81,16 @@ def create_app(
             redis_client = redis.from_url(settings.redis_url)
         except Exception:
             redis_client = None
-    epoch_service = AuthEpochService(authz_store, redis_client)
+    epoch_service = AuthEpochService(
+        authz_store,
+        redis_client,
+        require_redis=settings.require_redis_epoch,
+    )
+    authz_service = AuthzService(
+        authz_store,
+        AuthzDecisionService(authz_store, expert_store=store, epoch=epoch_service),
+        epoch=epoch_service,
+    )
     session_binding_service = SessionBindingService(
         authz_store,
         authz_service,
@@ -104,6 +117,7 @@ def create_app(
         as_client,
         authz_store,
         extension_base_url=settings.extension_base_url,
+        settings=settings,
     )
     assembly_hook = make_assembly_hook(assembly_service)
     invocation_service = InvocationService(
@@ -114,6 +128,7 @@ def create_app(
         as_client,
         authz_store,
         assembly_hook=assembly_hook,
+        settings=settings,
     )
 
     app = FastAPI(
@@ -158,6 +173,7 @@ def create_app(
     app.state.resource_store = resource_store
     app.state.plan_service = plan_service
     app.state.assembly_service = assembly_service
+    app.state.hindsight = HindsightClient(settings.hindsight_base_url)
 
     app.include_router(auth_router)
     app.include_router(authz_router)

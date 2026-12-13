@@ -185,7 +185,20 @@
       "permission": "Permission",
       "status": "Status",
       "revoke": "Revoke",
-      "empty": "No authorization entry for this expert."
+      "empty": "No authorization entry for this expert.",
+      "add": "Add authorization",
+      "search": "Search people, departments, or roles",
+      "selected": "Selected",
+      "save": "Save",
+      "reason": "Reason",
+      "until": "Valid until",
+      "any": "Any",
+      "subjectType": "Subject type",
+      "check": "Check effective access",
+      "checkEmployee": "Employee",
+      "stillCallable": "This source would be revoked. Other sources would still allow invoke.",
+      "invokeGone": "Invoke would no longer be allowed.",
+      "confirmRevoke": "Confirm revoke"
     },
     "subscriptions": {
       "employee": "Employee",
@@ -193,7 +206,10 @@
       "status": "Status",
       "approve": "Approve",
       "reject": "Reject",
-      "empty": "No subscription request for this expert."
+      "empty": "No subscription request for this expert.",
+      "comment": "Decision comment",
+      "scope": "Approved scope",
+      "inbox": "Approvals"
     },
     "resources": {
       "plan": "Resource plan",

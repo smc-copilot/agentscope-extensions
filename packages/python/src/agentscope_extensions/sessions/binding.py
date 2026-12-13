@@ -170,10 +170,32 @@ class SessionBindingService:
         try:
             self._authz.ensure_can(principal, binding.expert_id, Permission.INVOKE)
         except AuthzError as exc:
+            if exc.error_code == "AUTHZ_EPOCH_UNAVAILABLE":
+                raise SessionBindingError(
+                    str(exc),
+                    status_code=403,
+                    error_code="AUTHZ_EPOCH_UNAVAILABLE",
+                ) from exc
             self._store.update_session_status(session_id, SessionBindingStatus.REVOKED)
             raise SessionBindingError(str(exc), status_code=403) from exc
         sub_v, exp_v = unpack_auth_version(binding.auth_version)
-        if self._epoch is not None and self._epoch._redis is not None:
+        require_epoch = bool(
+            self._settings is not None and self._settings.require_redis_epoch
+        )
+        redis_client = None if self._epoch is None else self._epoch._redis
+        if require_epoch:
+            readable = (
+                self._epoch is not None
+                and redis_client is not None
+                and self._epoch.redis_readable()
+            )
+            if not readable:
+                raise SessionBindingError(
+                    "authorization epoch unavailable",
+                    status_code=403,
+                    error_code="AUTHZ_EPOCH_UNAVAILABLE",
+                )
+        if self._epoch is not None and redis_client is not None:
             epoch_ok = self._epoch.check_epoch(
                 principal.subject,
                 binding.expert_id,
@@ -262,11 +284,23 @@ class SessionBindingService:
                     or not native_session_id.strip()
                 ):
                     raise ValueError("native session id missing")
+                if (
+                    self._settings is not None
+                    and self._settings.verify_native_session_owner
+                ):
+                    self._verify_session_owner(
+                        agentscope_client,
+                        binding,
+                        native_user_id,
+                        native_session_id,
+                    )
                 if not self._store.finish_native_session_creation(
                     binding.workspace_id,
                     native_session_id,
                 ):
                     raise RuntimeError("native session claim changed before commit")
+            except SessionBindingError:
+                raise
             except Exception as exc:
                 # Never clear the durable claim: the native side may have succeeded.
                 raise SessionBindingError(
@@ -276,3 +310,42 @@ class SessionBindingService:
                     error_code="NATIVE_SESSION_CREATE_UNCERTAIN",
                 ) from exc
             return native_session_id
+
+    def _verify_session_owner(
+        self,
+        client: AgentScopeClient,
+        binding: SessionBinding,
+        native_user_id: str,
+        native_session_id: str,
+    ) -> None:
+        from agentscope_extensions.adapters.agentscope.client import AgentScopeError
+
+        try:
+            listed = client.list_sessions(native_user_id, binding.agent_id)
+        except AgentScopeError as exc:
+            raise SessionBindingError(
+                "native session creation outcome uncertain; reconciliation required",
+                status_code=503,
+                error_code="NATIVE_SESSION_CREATE_UNCERTAIN",
+            ) from exc
+        match = None
+        for row in listed:
+            sid = row.get("id") or row.get("session_id")
+            if sid == native_session_id:
+                match = row
+                break
+        user_id = None if match is None else match.get("user_id")
+        agent_id = None if match is None else match.get("agent_id")
+        workspace_id = None if match is None else match.get("workspace_id")
+        mismatched = (
+            match is None
+            or (user_id not in (None, "") and user_id != native_user_id)
+            or (agent_id not in (None, "") and agent_id != binding.agent_id)
+            or (workspace_id not in (None, "") and workspace_id != binding.workspace_id)
+        )
+        if mismatched:
+            raise SessionBindingError(
+                "native session ownership does not match the binding",
+                status_code=409,
+                error_code="NATIVE_SESSION_OWNERSHIP_MISMATCH",
+            )

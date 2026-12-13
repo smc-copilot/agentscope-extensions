@@ -12,10 +12,14 @@ from agentscope_extensions.adapters.agentscope.client import (
     AgentScopeClient,
     AgentScopeError,
 )
-from agentscope_extensions.auth.native_user_map import resolve_native_user_id
+from agentscope_extensions.auth.native_user_map import (
+    forwarded_native_user_id,
+    resolve_native_user_id,
+)
 from agentscope_extensions.auth.principal import Principal
 from agentscope_extensions.authz.models import SessionBinding
 from agentscope_extensions.authz.store import AuthzStore
+from agentscope_extensions.config import Settings
 from agentscope_extensions.experts.models import Expert
 from agentscope_extensions.resources.delegation import (
     DelegationProvider,
@@ -42,6 +46,7 @@ class AssemblyService:
         authz_store: AuthzStore,
         *,
         extension_base_url: str = "http://127.0.0.1:8080",
+        settings: Settings | None = None,
         delegation: DelegationProvider | None = None,
         knowledge: KnowledgeProvider | None = None,
         prepare_wait_seconds: float = 30.0,
@@ -50,6 +55,7 @@ class AssemblyService:
         self._sessions = sessions
         self._agentscope = agentscope
         self._authz_store = authz_store
+        self._settings = settings
         self._extension_base_url = extension_base_url.rstrip("/")
         self._delegation = delegation or NoopDelegationProvider()
         self._knowledge = knowledge
@@ -221,7 +227,12 @@ class AssemblyService:
         assembly_id: str,
     ) -> SessionAssemblyView:
         items = self._store.list_items(plan["plan_id"])
-        native_user = resolve_native_user_id(principal.subject, self._authz_store)
+        native_user = resolve_native_user_id(
+            principal.subject,
+            self._authz_store,
+            settings=self._settings,
+            forwarded_native_user_id=forwarded_native_user_id(principal),
+        )
         native_session = self._sessions.ensure_native_session(
             binding,
             native_user,

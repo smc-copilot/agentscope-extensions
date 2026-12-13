@@ -302,6 +302,41 @@ class AgentScopeClient:
             raise AgentScopeError("create session response missing session_id")
         return str(session_id)
 
+    def list_sessions(self, user_id: str, agent_id: str) -> list[dict[str, Any]]:
+        """GET /sessions/?agent_id= and normalize ownership fields."""
+        try:
+            response = self._client.get(
+                "/sessions/",
+                headers=self._headers(user_id),
+                params={"agent_id": agent_id},
+            )
+        except httpx.HTTPError as exc:
+            raise self._map_transport(exc) from exc
+        if response.status_code >= 400:
+            self._raise_http(response, action="list sessions")
+        payload = response.json()
+        if isinstance(payload, list):
+            rows = payload
+        elif isinstance(payload, dict):
+            rows = payload.get("sessions") or payload.get("items") or []
+        else:
+            rows = []
+        listed: list[dict[str, Any]] = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            session_id = row.get("session_id") or row.get("id")
+            listed.append(
+                {
+                    "id": session_id,
+                    "session_id": session_id,
+                    "user_id": row.get("user_id"),
+                    "agent_id": row.get("agent_id"),
+                    "workspace_id": row.get("workspace_id"),
+                }
+            )
+        return listed
+
     def get_session_status(
         self,
         user_id: str,

@@ -91,6 +91,10 @@ async def get_principal(
         str | None,
         Header(alias="X-AS-Native-User-Id"),
     ] = None,
+    x_as_app_id: Annotated[
+        str | None,
+        Header(alias="X-AS-App-Id"),
+    ] = None,
 ) -> Principal:
     """Resolve principal from AgentScope-forwarded identity or mock Bearer.
 
@@ -116,11 +120,13 @@ async def get_principal(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="X-AS-User-Subject required",
             )
+        app_id = (x_as_app_id or "").strip() or None
         principal = Principal(
             subject=x_as_user_subject,
             roles=roles_from_raw(x_as_user_roles),
             display_name=x_as_user_name,
             dept_id=x_as_user_dept,
+            app_id=app_id,
             actor_context=ActorContext.UNKNOWN,
             raw_claims={
                 "source": "agentscope_forwarded",

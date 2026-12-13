@@ -8,8 +8,9 @@ import threading
 from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 ACTIVE_BINDING_INDEX = "uq_experts_active_agent"
 ACTIVE_BINDING_PREDICATE = "deleted_at IS NULL AND status IN ('draft','active')"
@@ -152,6 +153,38 @@ def _ensure_active_binding_unique(conn: sqlite3.Connection) -> list[str]:
     return conflicting
 
 
+def _ensure_column(
+    conn: sqlite3.Connection,
+    table: str,
+    column: str,
+    declaration: str,
+) -> None:
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if cols and column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+
+
+def _ensure_phase2_columns(conn: sqlite3.Connection) -> None:
+    """Additive columns and the employee→native user map (schema v9)."""
+    for column in (
+        "requested_permissions",
+        "approved_permissions",
+        "expires_at",
+        "valid_until",
+    ):
+        _ensure_column(conn, "subscription_request", column, "TEXT")
+    _ensure_column(conn, "invocation", "input_digest", "TEXT")
+    _ensure_column(conn, "invocation", "app_id", "TEXT")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS employee_native_mapping ("
+        "employee_id TEXT PRIMARY KEY, "
+        "native_user_id TEXT NOT NULL, "
+        "source TEXT, "
+        "created_at TEXT NOT NULL, "
+        "updated_at TEXT NOT NULL)"
+    )
+
+
 def migrate(conn: sqlite3.Connection) -> None:
     sql = (
         resources.files("agentscope_extensions.experts")
@@ -251,6 +284,13 @@ def migrate(conn: sqlite3.Connection) -> None:
             (8,),
         )
         current = 8
+    if current < 9:
+        _ensure_phase2_columns(conn)
+        conn.execute(
+            "INSERT INTO schema_version(version) VALUES (?)",
+            (9,),
+        )
+        current = 9
     # Fresh installs via schema.sql still need the unique indexes and orphan
     # table (schema.sql creates tables; unique indexes are migration-only
     # because an upgraded database may still hold duplicates).
@@ -259,13 +299,14 @@ def migrate(conn: sqlite3.Connection) -> None:
     _ensure_expert_audit(conn)
     _ensure_binding_conflicts(conn)
     _ensure_native_owner_column(conn)
+    _ensure_phase2_columns(conn)
     _ensure_active_binding_unique(conn)
     conn.commit()
 
 
 class ConnectionGuard:
-    """Serialize access to a shared SQLite connection across requests."""
+    """Serialize access to a shared database connection across requests."""
 
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: Any) -> None:
         self.conn = conn
         self.lock = threading.RLock()

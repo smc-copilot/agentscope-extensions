@@ -185,6 +185,20 @@
       "permission": "权限",
       "status": "状态",
       "revoke": "撤销",
+      "empty": "该专家还没有授权记录。",
+      "add": "新增授权",
+      "search": "搜索人员、部门或角色",
+      "selected": "已选择",
+      "save": "保存",
+      "reason": "原因",
+      "until": "有效期至",
+      "any": "全部",
+      "subjectType": "主体类型",
+      "check": "核对生效权限",
+      "checkEmployee": "员工",
+      "stillCallable": "撤销该来源后，其他来源仍允许调用。",
+      "invokeGone": "调用权将失效。",
+      "confirmRevoke": "确认撤销",
       "empty": "该专家暂无授权记录。"
     },
     "subscriptions": {
@@ -193,7 +207,10 @@
       "status": "状态",
       "approve": "通过",
       "reject": "拒绝",
-      "empty": "该专家暂无订阅申请。"
+      "empty": "该专家暂无订阅申请。",
+      "comment": "审批意见",
+      "scope": "批准范围",
+      "inbox": "审批"
     },
     "resources": {
       "plan": "资源配置",

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,6 +19,7 @@ from agentscope_extensions.authz.models import (
     AuthDecision,
     DecisionResult,
     Grant,
+    GrantStatus,
     Permission,
     SubjectType,
     SubscriptionRequest,
@@ -45,25 +47,44 @@ def get_expert_store(request: Request) -> ExpertStore:
 
 
 def _map_authz_error(exc: AuthzError) -> HTTPException:
-    msg = str(exc).lower()
-    if "not found" in msg:
-        code = status.HTTP_404_NOT_FOUND
-    elif any(
-        token in msg
-        for token in (
-            "denied",
-            "not permitted",
-            "not an approver",
-            "cannot cancel",
-        )
-    ):
-        code = status.HTTP_403_FORBIDDEN
+    if exc.status_code is not None:
+        code = exc.status_code
     else:
-        code = status.HTTP_400_BAD_REQUEST
+        msg = str(exc).lower()
+        if "not found" in msg:
+            code = status.HTTP_404_NOT_FOUND
+        elif any(
+            token in msg
+            for token in (
+                "denied",
+                "not permitted",
+                "not an approver",
+                "cannot cancel",
+            )
+        ):
+            code = status.HTTP_403_FORBIDDEN
+        else:
+            code = status.HTTP_400_BAD_REQUEST
     detail: dict[str, Any] = {"message": str(exc)}
+    if exc.error_code:
+        detail["error_code"] = exc.error_code
     if exc.decision is not None:
         detail["decision"] = exc.decision.model_dump(mode="json")
     return HTTPException(status_code=code, detail=detail)
+
+
+def _as_utc(value: datetime | None, field: str) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None or value.tzinfo.utcoffset(value) is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "message": f"{field} must be an ISO timestamp with a timezone",
+                "error_code": "INVALID_VALIDITY",
+            },
+        )
+    return value.astimezone(UTC)
 
 
 class CreateGrantBody(BaseModel):
@@ -71,17 +92,37 @@ class CreateGrantBody(BaseModel):
     subject_id: str
     permission: Permission
     reason: str | None = None
-    valid_from: str | None = None
-    valid_until: str | None = None
+    valid_from: datetime | None = None
+    valid_until: datetime | None = None
+    effect: Literal["allow", "deny"] = "allow"
 
 
 class SubscriptionCreateBody(BaseModel):
     expert_id: str
     reason: str = ""
+    requested_permissions: list[Permission] | None = None
 
 
 class SubscriptionActionBody(BaseModel):
     comment: str = ""
+    permissions: list[Permission] | None = None
+    valid_until: datetime | None = None
+    expires_at: datetime | None = None
+
+
+class AccessRemainder(BaseModel):
+    would_allow: bool
+    result: DecisionResult
+    sources: list[str] = Field(default_factory=list)
+    valid_until: datetime | None = None
+    reason: str | None = None
+
+
+class RevokePreview(BaseModel):
+    grant_id: str
+    expert_id: str
+    discover: AccessRemainder
+    invoke: AccessRemainder
 
 
 class AuthzCheckBody(BaseModel):
@@ -130,13 +171,34 @@ def create_grant(
     principal: Annotated[Principal, Depends(require_admin_actor)],
     authz: Annotated[AuthzService, Depends(get_authz_service)],
 ) -> Grant:
+    if body.permission in (Permission.MANAGE, Permission.ADMIN):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "message": "employee grants cannot include manage or admin",
+                "error_code": "PERMISSION_NOT_GRANTABLE",
+            },
+        )
+    valid_from = _as_utc(body.valid_from, "valid_from")
+    valid_until = _as_utc(body.valid_until, "valid_until")
+    if valid_from is not None and valid_until is not None and valid_until <= valid_from:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "message": "valid_until must be after valid_from",
+                "error_code": "INVALID_VALIDITY",
+            },
+        )
     grant = Grant.new(
         subject_type=body.subject_type,
         subject_id=body.subject_id,
         expert_id=expert_id,
         permission=body.permission,
+        status=GrantStatus.DENIED if body.effect == "deny" else GrantStatus.ACTIVE,
         created_by=principal.subject,
         reason=body.reason,
+        valid_from=valid_from,
+        valid_until=valid_until,
     )
     try:
         return authz.grant(principal, grant)
@@ -180,6 +242,7 @@ def create_subscription_request(
             principal,
             body.expert_id,
             reason=body.reason,
+            requested_permissions=body.requested_permissions,
         )
     except AuthzError as exc:
         raise _map_authz_error(exc) from exc
@@ -232,7 +295,14 @@ def approve_subscription_request(
     authz: Annotated[AuthzService, Depends(get_authz_service)],
 ) -> SubscriptionRequest:
     try:
-        return authz.approve(principal, request_id, comment=body.comment)
+        expiry = _as_utc(body.valid_until or body.expires_at, "valid_until")
+        return authz.approve(
+            principal,
+            request_id,
+            comment=body.comment,
+            permissions=body.permissions,
+            valid_until=expiry,
+        )
     except AuthzError as exc:
         raise _map_authz_error(exc) from exc
 
@@ -251,6 +321,49 @@ def reject_subscription_request(
         return authz.reject(principal, request_id, comment=body.comment)
     except AuthzError as exc:
         raise _map_authz_error(exc) from exc
+
+
+def _remainder(authz: AuthzService, decision: AuthDecision) -> AccessRemainder:
+    untils: list[datetime] = []
+    for source in decision.sources:
+        grant = authz.store.get_grant(source)
+        if grant is not None and grant.valid_until is not None:
+            untils.append(grant.valid_until)
+    return AccessRemainder(
+        would_allow=decision.result == DecisionResult.ALLOW,
+        result=decision.result,
+        sources=list(decision.sources),
+        valid_until=min(untils) if untils else None,
+        reason=decision.reasons[0] if decision.reasons else None,
+    )
+
+
+@router.get(
+    "/api/v1/grants/{grant_id}/revoke-preview",
+    response_model=RevokePreview,
+)
+def revoke_preview(
+    grant_id: str,
+    principal: Annotated[Principal, Depends(require_admin_actor)],
+    authz: Annotated[AuthzService, Depends(get_authz_service)],
+) -> RevokePreview:
+    grant = authz.store.get_grant(grant_id)
+    if grant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="grant not found",
+        )
+    try:
+        authz.ensure_can(principal, grant.expert_id, Permission.ADMIN)
+    except AuthzError as exc:
+        raise _map_authz_error(exc) from exc
+    discover, invoke = authz.decision.preview_without_grant(grant)
+    return RevokePreview(
+        grant_id=grant.grant_id,
+        expert_id=grant.expert_id,
+        discover=_remainder(authz, discover),
+        invoke=_remainder(authz, invoke),
+    )
 
 
 @router.get(

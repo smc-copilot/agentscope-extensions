@@ -6,8 +6,9 @@ import { ExpertDetailPage } from "./pages/ExpertDetailPage";
 import { ExpertGovernancePage } from "./pages/ExpertGovernancePage";
 import { ExpertResourcesPage } from "./pages/ExpertResourcesPage";
 import { ExpertSubscriptionsPage } from "./pages/ExpertSubscriptionsPage";
+import { ApprovalsInboxPage } from "./pages/ApprovalsInboxPage";
 import { TaxonomyPage } from "./pages/TaxonomyPage";
-import { RequireGovernance } from "./session/AdminSession";
+import { RequireApprover, RequireGovernance } from "./session/AdminSession";
 
 /**
  * Inserted into the native router's content children, so the governance
@@ -34,6 +35,14 @@ export const governanceRouteChildren: RouteObject[] = [
         element: <ExpertSubscriptionsPage />,
       },
     ],
+  },
+  {
+    path: "/approvals",
+    element: (
+      <RequireApprover>
+        <ApprovalsInboxPage />
+      </RequireApprover>
+    ),
   },
 ];
 

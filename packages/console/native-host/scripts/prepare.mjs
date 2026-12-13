@@ -231,7 +231,26 @@ function patchClient(path) {
     text,
     "export const getBaseUrl = () => localStorage.getItem('server_url') ?? '';\n",
     "/** Management build: same-origin native API proxy. Browser cannot retarget. */\n" +
-      "export const getBaseUrl = () => '/native-api';\n",
+      "export const getBaseUrl = () => '/native-api';\n" +
+      "/** Join base + path without WHATWG dropping a leading-slash prefix. */\n" +
+      "export function joinApiPath(base: string, path: string): string {\n" +
+      "\tconst rawPath = path.startsWith('/') ? path : `/${path}`;\n" +
+      "\tif (/^https?:\\/\\//i.test(base)) {\n" +
+      "\t\tconst url = new URL(base);\n" +
+      "\t\tconst prefix = url.pathname.replace(/\\/+$/, '');\n" +
+      "\t\tif (prefix && (rawPath === prefix || rawPath.startsWith(`${prefix}/`))) {\n" +
+      "\t\t\turl.pathname = rawPath;\n" +
+      "\t\t} else {\n" +
+      "\t\t\turl.pathname = `${prefix}${rawPath}`;\n" +
+      "\t\t}\n" +
+      "\t\turl.search = '';\n" +
+      "\t\turl.hash = '';\n" +
+      "\t\treturn url.pathname;\n" +
+      "\t}\n" +
+      "\tconst prefix = String(base || '').replace(/\\/+$/, '');\n" +
+      "\tif (prefix && (rawPath === prefix || rawPath.startsWith(`${prefix}/`))) return rawPath;\n" +
+      "\treturn `${prefix}${rawPath}`;\n" +
+      "}\n",
     "client getBaseUrl",
   );
   text = replaceOnce(
@@ -249,6 +268,16 @@ function patchClient(path) {
       "\tvoid userId;\n" +
       "\tvoid getUserId;\n",
     "client buildHeaders",
+  );
+  text = replaceOnce(
+    text,
+    "\tconst url = new URL(path, baseUrl ?? getBaseUrl());\n",
+    "\tconst joined = joinApiPath(baseUrl ?? getBaseUrl(), path);\n" +
+      "\tconst absolute = /^https?:\\/\\//i.test(joined)\n" +
+      "\t\t? joined\n" +
+      "\t\t: `${typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1'}${joined.startsWith('/') ? joined : `/${joined}`}`;\n" +
+      "\tconst url = new URL(absolute);\n",
+    "client url join",
   );
   writeFileSync(path, text);
 }
@@ -332,7 +361,7 @@ function main() {
     patches: [
       "App.tsx: governance routes + setup bypass",
       "AppSidebar.tsx: ExpertGovernanceNavItem",
-      "client.ts: same-origin /native-api, no X-User-ID",
+      "client.ts: joinApiPath keeps /native-api prefix, no X-User-ID",
       "i18n: merge governance.en/zh",
       "copy src/governance → frontend/src/governance",
     ],
