@@ -49,7 +49,12 @@ export function ExpertAuthorizationsPage() {
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<{ type: SubjectType; id: string } | null>(null);
+  const [picked, setPicked] = useState<{
+    type: SubjectType;
+    id: string;
+    memberStatus?: string | null;
+    mappingStatus?: string | null;
+  } | null>(null);
   const [perms, setPerms] = useState<Permission[]>(["expert:discover"]);
   const [reason, setReason] = useState("");
   const [validFrom, setValidFrom] = useState("");
@@ -296,6 +301,8 @@ export function ExpertAuthorizationsPage() {
                       setPicked({
                         type: item.subject_type as SubjectType,
                         id: item.subject_id,
+                        memberStatus: item.member_status,
+                        mappingStatus: item.mapping_status,
                       })
                     }
                   >
@@ -307,6 +314,8 @@ export function ExpertAuthorizationsPage() {
           {picked && (
             <p className="text-sm">
               {t("governance.authz.selected")}: {picked.type}:{picked.id}
+              {picked.memberStatus ? ` · ${picked.memberStatus}` : ""}
+              {picked.mappingStatus ? ` · ${picked.mappingStatus}` : ""}
             </p>
           )}
           {EMPLOYEE_PERMS.map((item) => (

@@ -298,6 +298,35 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Upstream tool result }
+  /api/v1/platform-members:
+    get:
+      summary: List platform members
+      responses:
+        "200": { description: Page of members }
+    post:
+      summary: Open a platform member from the directory
+      responses:
+        "200": { description: Existing member, same intent }
+        "201": { description: Created }
+  /api/v1/platform-members/{member_id}:
+    get:
+      summary: Platform member detail
+      responses:
+        "200": { description: Member }
+    patch:
+      summary: Update roles, delegation, or status
+      responses:
+        "200": { description: Updated member }
+  /api/v1/platform-members/{member_id}/refresh-identity:
+    post:
+      summary: Re-read directory and native mapping status
+      responses:
+        "200": { description: Refreshed member }
+  /api/v1/platform-members/{member_id}/audit:
+    get:
+      summary: Member audit page
+      responses:
+        "200": { description: Audit rows }
 components:
   securitySchemes:
     bearerAuth:

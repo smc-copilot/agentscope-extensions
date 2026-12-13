@@ -1,4 +1,4 @@
-import { Building2 } from "lucide-react";
+import { Building2, Users } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
@@ -25,19 +25,36 @@ export function ExpertGovernanceNavItem() {
     ? location.pathname === "/approvals"
     : location.pathname === "/experts" || location.pathname.startsWith("/experts/");
 
+  const showMembers = (me.roles ?? []).includes("platform_admin") ||
+    (me.platform_roles ?? []).includes("platform_admin");
+
   return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        tooltip={{
-          children: t(approverOnly ? "governance.subscriptions.inbox" : "governance.nav"),
-          hidden: false,
-        }}
-        isActive={active}
-        onClick={() => navigate(approverOnly ? "/approvals" : "/experts")}
-        className="justify-center"
-      >
-        <Building2 />
-      </SidebarMenuButton>
-    </SidebarMenuItem>
+    <>
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          tooltip={{
+            children: t(approverOnly ? "governance.subscriptions.inbox" : "governance.nav"),
+            hidden: false,
+          }}
+          isActive={active}
+          onClick={() => navigate(approverOnly ? "/approvals" : "/experts")}
+          className="justify-center"
+        >
+          <Building2 />
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+      {showMembers && (
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            tooltip={{ children: t("governance.members.nav"), hidden: false }}
+            isActive={location.pathname.startsWith("/governance/members")}
+            onClick={() => navigate("/governance/members")}
+            className="justify-center"
+          >
+            <Users />
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      )}
+    </>
   );
 }

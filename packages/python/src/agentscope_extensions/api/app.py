@@ -15,12 +15,14 @@ from agentscope_extensions.api.routes_authz import router as authz_router
 from agentscope_extensions.api.routes_experts import router as experts_router
 from agentscope_extensions.api.routes_governance import router as governance_router
 from agentscope_extensions.api.routes_invocation import router as invocation_router
+from agentscope_extensions.api.routes_members import router as members_router
 from agentscope_extensions.api.routes_resources import router as resources_router
 from agentscope_extensions.api.routes_sessions import router as sessions_router
 from agentscope_extensions.api.routes_taxonomies import router as taxonomies_router
 from agentscope_extensions.auth.verifiers import MockJwtVerifier, build_verifier
 from agentscope_extensions.authz.decision import AuthzDecisionService
 from agentscope_extensions.authz.epoch import AuthEpochService
+from agentscope_extensions.authz.members import MemberService
 from agentscope_extensions.authz.service import AuthzService
 from agentscope_extensions.authz.store import AuthzStore
 from agentscope_extensions.config import Settings, get_settings
@@ -91,6 +93,9 @@ def create_app(
         AuthzDecisionService(authz_store, expert_store=store, epoch=epoch_service),
         epoch=epoch_service,
     )
+    member_service = MemberService(authz_store)
+    if settings.member_gate == "on" and settings.bootstrap_admin_subject:
+        member_service.bootstrap_admin(settings.bootstrap_admin_subject.strip())
     session_binding_service = SessionBindingService(
         authz_store,
         authz_service,
@@ -129,6 +134,7 @@ def create_app(
         authz_store,
         assembly_hook=assembly_hook,
         settings=settings,
+        members=member_service,
     )
 
     app = FastAPI(
@@ -156,6 +162,7 @@ def create_app(
     app.state.agentscope_client = as_client
     app.state.expert_store = store
     governance_service = GovernanceService(store, as_client, settings)
+    governance_service.bind_members(member_service)
     app.state.governance_service = governance_service
     app.state.expert_service = ExpertService(
         store,
@@ -166,6 +173,7 @@ def create_app(
     )
     app.state.authz_store = authz_store
     app.state.authz_service = authz_service
+    app.state.member_service = member_service
     app.state.auth_epoch_service = epoch_service
     app.state.session_binding_service = session_binding_service
     app.state.invocation_store = invocation_store
@@ -177,6 +185,7 @@ def create_app(
 
     app.include_router(auth_router)
     app.include_router(authz_router)
+    app.include_router(members_router)
     app.include_router(sessions_router)
     app.include_router(experts_router)
     app.include_router(governance_router)

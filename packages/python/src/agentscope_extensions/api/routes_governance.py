@@ -52,6 +52,9 @@ class SubjectCandidate(BaseModel):
     status: str | None = None
     selectable: bool
     dept_id: str | None = None
+    member_status: str | None = None
+    mapping_status: str | None = None
+    already_member: bool = False
 
 
 class SubjectPage(BaseModel):
@@ -130,6 +133,7 @@ def _effect(authz: AuthzService, decision: AuthDecision) -> EffectivePermission:
     responses={503: {"description": "Directory has no rows"}},
 )
 def search_subjects(
+    request: Request,
     principal: Annotated[Principal, Depends(require_governance_manager)],
     authz: Annotated[AuthzService, Depends(get_authz)],
     expert_id: Annotated[str | None, Query()] = None,
@@ -137,6 +141,7 @@ def search_subjects(
     q: Annotated[str | None, Query()] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    purpose: Annotated[str | None, Query()] = None,
 ) -> SubjectPage:
     del principal
     if authz.store.directory_row_count() == 0:
@@ -147,12 +152,22 @@ def search_subjects(
                 "error_code": "DIRECTORY_UNAVAILABLE",
             },
         )
+    kind = SubjectType.EMPLOYEE if purpose == "provision" else subject_type
     items, total = authz.store.search_subjects(
-        subject_type=subject_type,
+        subject_type=kind,
         q=q,
         page=page,
         page_size=page_size,
     )
+    members = getattr(request.app.state, "member_service", None)
+    if members is not None:
+        for item in items:
+            if item.get("subject_type") != "employee":
+                continue
+            view = members.lookup(str(item["subject_id"]))
+            item["already_member"] = view is not None
+            item["member_status"] = None if view is None else view["status"]
+            item["mapping_status"] = None if view is None else view["mapping_status"]
     return SubjectPage(
         expert_id=expert_id,
         items=[SubjectCandidate.model_validate(item) for item in items],

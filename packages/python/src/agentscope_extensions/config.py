@@ -109,11 +109,13 @@ class Settings(BaseSettings):
     # cannot supply the auth epoch. Default false so sqlite unit tests run
     # without a Redis process.
     require_redis_epoch: bool = False
-    # When true, a newly created native session must be listed back and match
-    # the caller, agent, and workspace. Default false so tests that stub only
-    # create_session stay green. Production should set this true.
     verify_native_session_owner: bool = False
     hindsight_base_url: str | None = None
+    # off: header roles stay authoritative (existing tests).
+    # on: platform_admin / expert_developer / employee come from platform_member.
+    member_gate: Literal["off", "on"] = "off"
+    # Used once, only while the gate is on and no active platform admin exists.
+    bootstrap_admin_subject: str | None = None
 
     sqlite_path: Path = Field(
         default_factory=lambda: Path(".data") / "experts.db",

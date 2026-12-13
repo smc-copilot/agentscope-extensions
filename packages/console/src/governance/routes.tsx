@@ -7,6 +7,7 @@ import { ExpertGovernancePage } from "./pages/ExpertGovernancePage";
 import { ExpertResourcesPage } from "./pages/ExpertResourcesPage";
 import { ExpertSubscriptionsPage } from "./pages/ExpertSubscriptionsPage";
 import { ApprovalsInboxPage } from "./pages/ApprovalsInboxPage";
+import { MembersPage } from "./pages/MembersPage";
 import { TaxonomyPage } from "./pages/TaxonomyPage";
 import { RequireApprover, RequireGovernance } from "./session/AdminSession";
 
@@ -22,6 +23,7 @@ export const governanceRouteChildren: RouteObject[] = [
     element: <RequireGovernance />,
     children: [
       { path: "/experts", element: <ExpertGovernancePage /> },
+      { path: "/governance/members", element: <MembersPage /> },
       // Static before parameterised: `taxonomy` is a page, not an expert id.
       { path: "/experts/taxonomy", element: <TaxonomyPage /> },
       { path: "/experts/:expertId", element: <ExpertDetailPage /> },

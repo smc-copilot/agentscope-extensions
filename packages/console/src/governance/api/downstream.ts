@@ -55,6 +55,9 @@ export interface SubjectCandidate {
   status: string | null;
   selectable: boolean;
   dept_id: string | null;
+  member_status?: string | null;
+  mapping_status?: string | null;
+  already_member?: boolean;
 }
 
 export interface SubjectPage {
@@ -144,13 +147,20 @@ export const downstreamApi = {
     }),
 
   searchSubjects: (
-    query: { expertId?: string; subjectType?: SubjectType; q?: string; page?: number },
+    query: {
+      expertId?: string;
+      subjectType?: SubjectType;
+      q?: string;
+      page?: number;
+      purpose?: string;
+    },
     signal?: AbortSignal,
   ) => {
     const params = new URLSearchParams();
     if (query.expertId) params.set("expert_id", query.expertId);
     if (query.subjectType) params.set("subject_type", query.subjectType);
     if (query.q) params.set("q", query.q);
+    if (query.purpose) params.set("purpose", query.purpose);
     if (query.page) params.set("page", String(query.page));
     return governanceRequest<SubjectPage>(
       `/expert-governance/subjects?${params.toString()}`,
