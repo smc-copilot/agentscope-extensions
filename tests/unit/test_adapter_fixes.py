@@ -109,6 +109,7 @@ def _patch_happy_chat(
         return {
             "id": "R1",
             "role": "assistant",
+            "finished_reason": "completed",
             "content": [{"type": "text", "text": "adapter reply"}],
         }
 
@@ -440,7 +441,7 @@ def test_05_async_get_does_not_resend(
         headers=_auth_headers(employee_token),
     )
     assert got.status_code == 200
-    assert got.json()["status"] == InvocationStatus.STARTED.value
+    assert got.json()["status"] == InvocationStatus.COMPLETED.value
     assert state["chat_count"] == 1
 
 
@@ -709,3 +710,72 @@ def test_07_expert_manage_authz_without_resource_plan(
     )
     assert resp.status_code == 201
     assert resp.json()["status"] == InvocationStatus.COMPLETED.value
+
+
+def test_followup_async_one_send_multiple_queries(
+    client: TestClient,
+    admin_token: str,
+    employee_token: str,
+    approver_token: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Advance the same input through unknown, reply and finished without resend."""
+    expert_id, _ = _grant_invoke(client, admin_token, employee_token, approver_token)
+    as_client = client.app.state.agentscope_client
+    state = _patch_happy_chat(as_client, monkeypatch)
+    monkeypatch.setattr(
+        as_client,
+        "wait_input_result",
+        AgentScopeClient.wait_input_result.__get__(as_client),
+    )
+    stage = {"state": "unknown", "input_paths": []}
+    original_get = as_client._client.get
+
+    def fake_get(url: str, **kwargs: Any) -> httpx.Response:
+        if "/inputs/" in url and url.endswith("/result"):
+            stage["input_paths"].append(url)
+            payload = {"state": stage["state"]}
+            if stage["state"] == "finished":
+                payload["reply_id"] = "R1"
+            return httpx.Response(200, json=payload)
+        if url.endswith("/status"):
+            return httpx.Response(200, json={"status": "running"})
+        return original_get(url, **kwargs)
+
+    monkeypatch.setattr(as_client._client, "get", fake_get)
+    created = client.post(
+        "/api/v1/invocations",
+        headers=_auth_headers(employee_token),
+        json={"expert_id": expert_id, "input": "synthetic", "wait_for_result": False},
+    )
+    assert created.status_code == 201
+    invocation_id = created.json()["invocation_id"]
+    assert created.json()["status"] == InvocationStatus.STARTED.value
+    for pending in ("unknown", "reply"):
+        stage["state"] = pending
+        response = client.get(
+            f"/api/v1/invocations/{invocation_id}",
+            headers=_auth_headers(employee_token),
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == InvocationStatus.STARTED.value
+    stage["state"] = "finished"
+    finished = client.get(
+        f"/api/v1/invocations/{invocation_id}",
+        headers=_auth_headers(employee_token),
+    )
+    assert finished.json()["status"] == InvocationStatus.COMPLETED.value
+    assert (
+        json.loads(finished.json()["result_summary"])["reply_text"] == "adapter reply"
+    )
+    again = client.get(
+        f"/api/v1/invocations/{invocation_id}",
+        headers=_auth_headers(employee_token),
+    )
+    assert again.json()["status"] == InvocationStatus.COMPLETED.value
+    assert state["chat_count"] == 1
+    assert stage["input_paths"]
+    assert all(
+        f"/inputs/{state['last_msg_id']}/result" in path
+        for path in stage["input_paths"]
+    )

@@ -107,11 +107,13 @@ def test_create_invocation_happy_path(
         message_id: str,
         *,
         agent_id: str,
+        timeout_seconds: float = 120.0,
     ) -> dict[str, Any]:
         assert message_id == "r1"
         return {
             "id": "r1",
             "role": "assistant",
+            "finished_reason": "completed",
             "content": [{"type": "text", "text": "hello back"}],
         }
 
@@ -201,6 +203,7 @@ def test_session_message_reuses_binding(
         lambda *_a, **_k: {
             "id": "r1",
             "role": "assistant",
+            "finished_reason": "completed",
             "content": [{"type": "text", "text": "follow-up ok"}],
         },
     )
@@ -273,6 +276,7 @@ def test_auth_revoke_interrupts(
         lambda *_a, **_k: {
             "id": "r1",
             "role": "assistant",
+            "finished_reason": "completed",
             "content": [{"type": "text", "text": "bye"}],
         },
     )

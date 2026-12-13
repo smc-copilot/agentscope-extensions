@@ -228,15 +228,37 @@ class AgentScopeClient:
         session_id: str,
         *,
         agent_id: str,
+        timeout_seconds: float | None = None,
     ) -> dict[str, Any]:
+        """Probe native session status without mutating it."""
+        deadline = (
+            None if timeout_seconds is None else time.monotonic() + timeout_seconds
+        )
+        timeout_options: dict[str, Any] = {}
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AgentScopeError(
+                    "session status timed out",
+                    status_code=504,
+                    error_code="AGENTSCOPE_TIMEOUT",
+                )
+            timeout_options["timeout"] = self._bounded_timeout(remaining)
         try:
             response = self._client.get(
                 f"/sessions/{session_id}/status",
                 headers=self._headers(user_id),
                 params={"agent_id": agent_id},
+                **timeout_options,
             )
         except httpx.HTTPError as exc:
             raise self._map_transport(exc) from exc
+        if deadline is not None and time.monotonic() >= deadline:
+            raise AgentScopeError(
+                "session status timed out",
+                status_code=504,
+                error_code="AGENTSCOPE_TIMEOUT",
+            )
         if response.status_code >= 400:
             self._raise_http(response, action="get session status")
         return response.json()
@@ -274,6 +296,24 @@ class AgentScopeClient:
         if response.status_code >= 400:
             self._raise_http(response, action="send chat")
         return response.json()
+
+    def _bounded_timeout(self, remaining: float) -> httpx.Timeout:
+        """Cap every HTTP timeout phase at the remaining operation budget."""
+        configured = self._client.timeout
+        return httpx.Timeout(
+            connect=min(configured.connect, remaining)
+            if configured.connect is not None
+            else remaining,
+            read=min(configured.read, remaining)
+            if configured.read is not None
+            else remaining,
+            write=min(configured.write, remaining)
+            if configured.write is not None
+            else remaining,
+            pool=min(configured.pool, remaining)
+            if configured.pool is not None
+            else remaining,
+        )
 
     def wait_input_result(
         self,
@@ -314,21 +354,24 @@ class AgentScopeClient:
                 "canceled",
             }
         )
-        while time.monotonic() < deadline:
+        while (remaining := deadline - time.monotonic()) > 0:
             try:
                 response = self._client.get(
                     f"/sessions/{session_id}/inputs/{message_id}/result",
                     headers=self._headers(user_id),
                     params={"agent_id": agent_id},
+                    timeout=self._bounded_timeout(remaining),
                 )
             except httpx.HTTPError as exc:
                 raise self._map_transport(exc) from exc
+            if time.monotonic() >= deadline:
+                break
             if response.status_code >= 400:
                 self._raise_http(response, action="input result")
             last = response.json()
             state = str(last.get("state") or "").lower()
             if not state or state in waiting_states:
-                time.sleep(poll_interval)
+                time.sleep(min(poll_interval, max(0.0, deadline - time.monotonic())))
                 continue
             if state in failure_states:
                 raise AgentScopeError(
@@ -363,33 +406,70 @@ class AgentScopeClient:
         message_id: str,
         *,
         agent_id: str,
+        timeout_seconds: float = 120.0,
     ) -> dict[str, Any]:
-        """Fetch one message by id from ``GET /sessions/{session_id}/messages``."""
-        try:
-            response = self._client.get(
-                f"/sessions/{session_id}/messages",
-                headers=self._headers(user_id),
-                params={"agent_id": agent_id},
-            )
-        except httpx.HTTPError as exc:
-            raise self._map_transport(exc) from exc
-        if response.status_code >= 400:
-            self._raise_http(response, action="list session messages")
-        payload = response.json()
-        messages: list[Any]
-        if isinstance(payload, list):
-            messages = payload
-        elif isinstance(payload, dict):
-            raw = payload.get("messages")
-            messages = list(raw) if isinstance(raw, list) else []
-        else:
-            messages = []
-        for item in messages:
-            if not isinstance(item, dict):
-                continue
-            mid = item.get("id") or item.get("message_id")
-            if str(mid) == str(message_id):
-                return item
+        """Find a reply by ID across chronological native message pages."""
+        deadline = time.monotonic() + timeout_seconds
+        before: str | None = None
+        seen: set[str] = set()
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AgentScopeError(
+                    "session message lookup timed out",
+                    status_code=504,
+                    error_code="AGENTSCOPE_TIMEOUT",
+                )
+            params = {"agent_id": agent_id}
+            if before is not None:
+                params["before"] = before
+            timeout = self._bounded_timeout(remaining)
+            try:
+                response = self._client.get(
+                    f"/sessions/{session_id}/messages",
+                    headers=self._headers(user_id),
+                    params=params,
+                    timeout=timeout,
+                )
+            except httpx.HTTPError as exc:
+                raise self._map_transport(exc) from exc
+            if time.monotonic() >= deadline:
+                raise AgentScopeError(
+                    "session message lookup timed out",
+                    status_code=504,
+                    error_code="AGENTSCOPE_TIMEOUT",
+                )
+            if response.status_code >= 400:
+                self._raise_http(response, action="list session messages")
+            payload = response.json()
+            messages: list[Any]
+            if isinstance(payload, list):
+                messages = payload
+            elif isinstance(payload, dict):
+                raw = payload.get("messages")
+                messages = list(raw) if isinstance(raw, list) else []
+            else:
+                messages = []
+            for item in messages:
+                if not isinstance(item, dict):
+                    continue
+                mid = item.get("id") or item.get("message_id")
+                if mid is not None and str(mid) == str(message_id):
+                    return item
+            if (
+                not isinstance(payload, dict)
+                or payload.get("has_more") is not True
+                or not messages
+            ):
+                break
+            first = messages[0]
+            if not isinstance(first, dict):
+                break
+            cursor = first.get("id") or first.get("message_id")
+            if not cursor or str(cursor) in seen:
+                break
+            before = str(cursor)
+            seen.add(before)
         raise AgentScopeError(
             f"session message not found: {message_id}",
             status_code=404,

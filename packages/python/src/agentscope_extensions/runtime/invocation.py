@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
@@ -94,6 +95,33 @@ class InvocationService:
             raise InvocationError("invocation not found", status_code=404)
         if record.employee_id != principal.subject:
             raise InvocationError("invocation not found", status_code=404)
+        if record.status == InvocationStatus.STARTED:
+            if not record.message_id or not record.native_session_id:
+                record.status = InvocationStatus.FAILED
+                record.error_code = "INDETERMINATE_INVOCATION"
+                record.result_summary = json.dumps(
+                    {"reason": "missing native correlation"}
+                )
+                record = self._store.update(record)
+            else:
+                try:
+                    view = self._finish_invocation(
+                        principal, record, 0.2, asynchronous=True
+                    )
+                    if view.status != InvocationStatus.COMPLETED:
+                        return view
+                    record = self._store.get(invocation_id) or record
+                except InvocationError:
+                    record = self._store.get(invocation_id) or record
+        if record.status == InvocationStatus.COMPLETED:
+            try:
+                self._authz.ensure_can(principal, record.expert_id, Permission.INVOKE)
+            except AuthzError as exc:
+                raise InvocationError(
+                    str(exc),
+                    status_code=403,
+                    error_code="AUTH_REVOKED",
+                ) from exc
         return InvocationView.from_record(record)
 
     def create_invocation(
@@ -106,6 +134,8 @@ class InvocationService:
         if existing is not None:
             if existing.employee_id != principal.subject:
                 raise InvocationError("request_id conflict", status_code=409)
+            if existing.status == InvocationStatus.COMPLETED:
+                return self.get_invocation(principal, existing.invocation_id)
             return InvocationView.from_record(existing)
 
         try:
@@ -345,42 +375,142 @@ class InvocationService:
         if not wait_for_result:
             return InvocationView.from_record(record)
 
-        timeout = timeout_seconds or self._default_wait_timeout
+        return self._finish_invocation(
+            principal,
+            record,
+            timeout_seconds or self._default_wait_timeout,
+            asynchronous=False,
+        )
+
+    def _finish_invocation(
+        self,
+        principal: Principal,
+        record: InvocationRecord,
+        timeout: float,
+        *,
+        asynchronous: bool,
+        _probe_wait: bool = True,
+    ) -> InvocationView:
+        assert record.native_session_id and record.message_id
+        deadline = time.monotonic() + timeout
         try:
+            self._authz.ensure_can(principal, record.expert_id, Permission.INVOKE)
             result = self._agentscope.wait_input_result(
                 record.native_user_id,
-                native_session_id,
-                message_id,
+                record.native_session_id,
+                record.message_id,
                 agent_id=record.agent_id,
-                timeout_seconds=timeout,
+                # Reserve a small part of the deadline for a status probe.
+                timeout_seconds=(
+                    max(timeout / 2, timeout - 0.1) if _probe_wait else timeout
+                ),
+                poll_interval=min(0.05, timeout / 2) if asynchronous else 1.0,
             )
+            self._authz.ensure_can(principal, record.expert_id, Permission.INVOKE)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AgentScopeError(
+                    "reply lookup timed out", error_code="AGENTSCOPE_TIMEOUT"
+                )
             reply_text = self._load_reply_text(
-                record,
-                native_session_id,
-                result,
+                record, record.native_session_id, result, timeout_seconds=remaining
             )
+            self._authz.ensure_can(principal, record.expert_id, Permission.INVOKE)
+        except AuthzError as exc:
+            self._revoke_runtime(record, record.native_session_id)
+            record.status = InvocationStatus.REVOKED
+            record.error_code = "AUTH_REVOKED"
+            record.result_summary = None
+            self._store.update(record)
+            raise InvocationError(
+                str(exc), status_code=403, error_code="AUTH_REVOKED"
+            ) from exc
         except AgentScopeError as exc:
+            if exc.error_code == "AGENTSCOPE_TIMEOUT" and _probe_wait:
+                session_wait = None
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    try:
+                        status = self._agentscope.get_session_status(
+                            record.native_user_id,
+                            record.native_session_id,
+                            agent_id=record.agent_id,
+                            timeout_seconds=remaining,
+                        )
+                        if isinstance(status, dict) and status.get("status") in (
+                            "awaiting_permission",
+                            "awaiting_external_result",
+                        ):
+                            session_wait = status["status"]
+                    except AgentScopeError:
+                        # A failed status probe must not invent a terminal state.
+                        pass
+                try:
+                    self._authz.ensure_can(
+                        principal, record.expert_id, Permission.INVOKE
+                    )
+                except AuthzError as revoked:
+                    self._revoke_runtime(record, record.native_session_id)
+                    record.status = InvocationStatus.REVOKED
+                    record.error_code = "AUTH_REVOKED"
+                    record.result_summary = None
+                    record = self._store.update(record)
+                    raise InvocationError(
+                        str(revoked), status_code=403, error_code="AUTH_REVOKED"
+                    ) from revoked
+                if asynchronous or session_wait:
+                    latest = self._store.get(record.invocation_id) or record
+                    view = InvocationView.from_record(latest)
+                    if view.status == InvocationStatus.STARTED:
+                        # Both hints are transient; neither ends the invocation.
+                        # A session wait is not proof about this particular input.
+                        view.error_code = (
+                            "SESSION_" + session_wait.upper()
+                            if session_wait
+                            else "AGENTSCOPE_TIMEOUT"
+                        )
+                    return view
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    return self._finish_invocation(
+                        principal,
+                        record,
+                        remaining,
+                        asynchronous=False,
+                        _probe_wait=False,
+                    )
+            if exc.error_code == "AGENTSCOPE_TIMEOUT":
+                try:
+                    self._authz.ensure_can(
+                        principal, record.expert_id, Permission.INVOKE
+                    )
+                except AuthzError as revoked:
+                    self._revoke_runtime(record, record.native_session_id)
+                    record.status = InvocationStatus.REVOKED
+                    record.error_code = "AUTH_REVOKED"
+                    record.result_summary = None
+                    self._store.update(record)
+                    raise InvocationError(
+                        str(revoked), status_code=403, error_code="AUTH_REVOKED"
+                    ) from revoked
+                latest = self._store.get(record.invocation_id) or record
+                view = InvocationView.from_record(latest)
+                if view.status == InvocationStatus.STARTED:
+                    view.error_code = "AGENTSCOPE_TIMEOUT"
+                return view
             record.status = InvocationStatus.FAILED
             record.error_code = exc.error_code or "AGENTSCOPE_ERROR"
             record.result_summary = json.dumps(
-                {"error": str(exc), "error_code": record.error_code},
+                {"error": str(exc), "error_code": record.error_code}
             )
-            self._store.update(record)
+            record = self._store.update(record)
+            if asynchronous:
+                return InvocationView.from_record(record)
             raise InvocationError(
                 str(exc),
                 status_code=exc.status_code or 502,
                 error_code=record.error_code,
             ) from exc
-
-        try:
-            self._authz.ensure_can(principal, record.expert_id, Permission.INVOKE)
-        except AuthzError as exc:
-            self._revoke_runtime(record, native_session_id)
-            record.status = InvocationStatus.REVOKED
-            record.error_code = "AUTH_REVOKED"
-            record.result_summary = json.dumps({"reason": str(exc)})
-            self._store.update(record)
-            raise InvocationError(str(exc), status_code=403) from exc
 
         record.status = InvocationStatus.COMPLETED
         record.result_summary = json.dumps(
@@ -388,9 +518,9 @@ class InvocationService:
                 "result": result,
                 "reply_id": result.get("reply_id"),
                 "reply_text": reply_text,
-            },
+            }
         )
-        self._store.update(record)
+        record = self._store.update(record)
         return InvocationView.from_record(record)
 
     def _load_reply_text(
@@ -398,6 +528,8 @@ class InvocationService:
         record: InvocationRecord,
         native_session_id: str,
         result: dict[str, Any],
+        *,
+        timeout_seconds: float | None = None,
     ) -> str:
         state = str(result.get("state") or "").lower()
         reply_id = result.get("reply_id")
@@ -412,13 +544,26 @@ class InvocationService:
             native_session_id,
             str(reply_id),
             agent_id=record.agent_id,
+            **(
+                {"timeout_seconds": timeout_seconds}
+                if timeout_seconds is not None
+                else {}
+            ),
         )
         role = str(message.get("role") or "").lower()
-        if role and role not in ("assistant", "agent"):
+        if role != "assistant":
             raise AgentScopeError(
                 f"reply message has unexpected role={role}",
                 status_code=502,
                 error_code="AGENTSCOPE_UNAVAILABLE",
+            )
+        reason = message.get("finished_reason")
+        if reason != "completed":
+            raise AgentScopeError(
+                f"reply finished_reason is not completed: {reason!r}",
+                status_code=502,
+                error_code="AGENTSCOPE_REPLY_"
+                + (str(reason).upper() if reason else "REASON_MISSING"),
             )
         text = AgentScopeClient.extract_message_text(message)
         if not text:

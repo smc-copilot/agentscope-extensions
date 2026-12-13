@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from threading import Lock
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 from agentscope_extensions.auth.principal import Principal
 
@@ -20,6 +22,20 @@ from agentscope_extensions.authz.service import AuthzError, AuthzService
 from agentscope_extensions.authz.store import AuthzStore
 from agentscope_extensions.config import ModelConfigMissingError
 from agentscope_extensions.experts.models import new_id, utc_now
+
+# Locks coordinate callers within one process, including separate service objects.
+# The durable SQLite claim is still required across processes and after crashes.
+_workspace_locks_guard = Lock()
+_workspace_locks: WeakValueDictionary[str, Any] = WeakValueDictionary()
+
+
+def _workspace_lock(workspace_id: str) -> Any:
+    with _workspace_locks_guard:
+        lock = _workspace_locks.get(workspace_id)
+        if lock is None:
+            lock = Lock()
+            _workspace_locks[workspace_id] = lock
+        return lock
 
 
 def pack_auth_version(subject_version: int, expert_version: int) -> int:
@@ -205,25 +221,58 @@ class SessionBindingService:
         """Ensure workspace ``runtime_ref`` holds an AgentScope session id."""
         if not binding.workspace_id:
             raise SessionBindingError("session missing workspace", status_code=500)
-        ws = self.get_workspace_binding(binding.workspace_id)
-        if ws.runtime_ref:
-            return ws.runtime_ref
-        primary, fallback = self._resolve_model_configs(binding.expert_id)
-        native_session_id = agentscope_client.create_session(
-            native_user_id,
-            binding.agent_id,
-            workspace_id=binding.workspace_id,
-            chat_model_config=primary,
-            fallback_chat_model_config=fallback,
-        )
-        # Prefer an existing ref if a concurrent caller already won the race.
-        again = self.get_workspace_binding(binding.workspace_id)
-        if again.runtime_ref:
-            return again.runtime_ref
-        updated = self._store.set_workspace_runtime_ref_if_empty(
-            binding.workspace_id,
-            native_session_id,
-        )
-        if updated is None:
-            raise SessionBindingError("workspace not found", status_code=404)
-        return updated.runtime_ref or native_session_id
+        with _workspace_lock(binding.workspace_id):
+            ws = self.get_workspace_binding(binding.workspace_id)
+            if ws.status not in ("active", "native_create_pending"):
+                raise SessionBindingError("workspace is not active", status_code=403)
+            if ws.status == "active" and ws.runtime_ref:
+                return ws.runtime_ref
+            if ws.status != "active":
+                raise SessionBindingError(
+                    "native session creation pending or uncertain; "
+                    "reconciliation required",
+                    status_code=503,
+                    error_code="NATIVE_SESSION_CREATE_UNCERTAIN",
+                )
+            primary, fallback = self._resolve_model_configs(binding.expert_id)
+            if not self._store.claim_native_session_creation(binding.workspace_id):
+                ws = self.get_workspace_binding(binding.workspace_id)
+                if ws.status not in ("active", "native_create_pending"):
+                    raise SessionBindingError(
+                        "workspace is not active", status_code=403
+                    )
+                if ws.status == "active" and ws.runtime_ref:
+                    return ws.runtime_ref
+                raise SessionBindingError(
+                    "native session creation pending or uncertain; "
+                    "reconciliation required",
+                    status_code=503,
+                    error_code="NATIVE_SESSION_CREATE_UNCERTAIN",
+                )
+            try:
+                native_session_id = agentscope_client.create_session(
+                    native_user_id,
+                    binding.agent_id,
+                    workspace_id=binding.workspace_id,
+                    chat_model_config=primary,
+                    fallback_chat_model_config=fallback,
+                )
+                if (
+                    not isinstance(native_session_id, str)
+                    or not native_session_id.strip()
+                ):
+                    raise ValueError("native session id missing")
+                if not self._store.finish_native_session_creation(
+                    binding.workspace_id,
+                    native_session_id,
+                ):
+                    raise RuntimeError("native session claim changed before commit")
+            except Exception as exc:
+                # Never clear the durable claim: the native side may have succeeded.
+                raise SessionBindingError(
+                    "native session creation outcome uncertain; "
+                    "reconciliation required",
+                    status_code=503,
+                    error_code="NATIVE_SESSION_CREATE_UNCERTAIN",
+                ) from exc
+            return native_session_id

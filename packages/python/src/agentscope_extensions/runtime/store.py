@@ -92,7 +92,8 @@ class InvocationStore:
                 "session_id = ?, native_session_id = ?, message_id = ?, "
                 "status = ?, result_summary = ?, auth_version = ?, "
                 "error_code = ?, updated_at = ? "
-                "WHERE invocation_id = ?",
+                "WHERE invocation_id = ? AND status NOT IN "
+                "('COMPLETED', 'FAILED', 'REVOKED')",
                 (
                     record.session_id,
                     record.native_session_id,
@@ -105,7 +106,11 @@ class InvocationStore:
                     record.invocation_id,
                 ),
             )
-        return record
+            row = conn.execute(
+                "SELECT * FROM invocation WHERE invocation_id = ?",
+                (record.invocation_id,),
+            ).fetchone()
+        return self._row_to_record(row) if row else record
 
     def _row_to_record(self, row: sqlite3.Row) -> InvocationRecord:
         return InvocationRecord(

@@ -613,6 +613,33 @@ class AuthzStore:
             )
         return binding
 
+    def claim_native_session_creation(self, workspace_id: str) -> bool:
+        """Durably claim a creation before calling the native service."""
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE workspace_binding SET status = 'native_create_pending', "
+                "updated_at = ? WHERE workspace_id = ? AND status = 'active' "
+                "AND (runtime_ref IS NULL OR runtime_ref = '')",
+                (_dump_dt(utc_now()), workspace_id),
+            )
+            return cur.rowcount == 1
+
+    def finish_native_session_creation(
+        self,
+        workspace_id: str,
+        runtime_ref: str,
+    ) -> bool:
+        """Publish the native ID only while our durable claim remains present."""
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE workspace_binding SET runtime_ref = ?, status = 'active', "
+                "updated_at = ? WHERE workspace_id = ? "
+                "AND status = 'native_create_pending' "
+                "AND (runtime_ref IS NULL OR runtime_ref = '')",
+                (runtime_ref, _dump_dt(utc_now()), workspace_id),
+            )
+            return cur.rowcount == 1
+
     def set_workspace_runtime_ref(
         self,
         workspace_id: str,
