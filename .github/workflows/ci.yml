@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+env:
+  # Single source of truth for the AgentScope commit the governance console is
+  # composed from. Keep in step with packages/console/native-host/lock.json —
+  # the `governance` job re-reads the lock and fails on a mismatch.
+  NATIVE_REPO: smc-copilot/agentscope
+  NATIVE_SHA: 2a736ad65c8be91f59717bb6093af0d8f7633a98
+
 jobs:
   lint-test-build:
     name: lint, test, build
@@ -38,7 +45,177 @@ jobs:
         run: ruff format --check packages/python/src tests
 
       - name: Unit tests
-        run: python -m pytest tests/unit
+        run: python -m pytest tests/unit --junitxml=junit-unit-${{ matrix.python-version }}.xml
 
       - name: Build sdist and wheel
         run: python -m build
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-unit-${{ matrix.python-version }}
+          path: junit-unit-${{ matrix.python-version }}.xml
+          if-no-files-found: warn
+
+  contracts:
+    name: contracts (OpenAPI ↔ FastAPI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and dev tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      # Bidirectional: a route without a documented operation and an operation
+      # without a route are both failures, so the YAML cannot drift either way.
+      - name: OpenAPI contract
+        run: python scripts/check_openapi.py
+
+      - name: Contract and governance unit tests
+        run: |
+          python -m pytest \
+            tests/unit/test_openapi_contract.py \
+            tests/unit/test_governance_overview.py \
+            tests/unit/test_governance_bind.py \
+            tests/unit/test_governance_scope.py \
+            tests/unit/test_governance_migration.py \
+            tests/unit/test_actor_context.py \
+            tests/unit/test_auth.py
+
+  governance:
+    name: governance console (composed against locked native)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout extensions
+        uses: actions/checkout@v4
+        with:
+          path: agentscope-extensions
+
+      # The composed console is a patch over one exact native commit. There is
+      # no degraded mode: without that checkout the job has nothing meaningful
+      # to verify, so a missing token is a failure rather than a skip.
+      - name: Require a token for the native repository
+        env:
+          NATIVE_REPO_TOKEN: ${{ secrets.NATIVE_REPO_TOKEN }}
+        run: |
+          if [ -z "${NATIVE_REPO_TOKEN}" ]; then
+            echo "::error::secrets.NATIVE_REPO_TOKEN is not available, so ${NATIVE_REPO} cannot be checked out."
+            echo "::error::The governance console can only be verified against ${NATIVE_SHA}; failing instead of skipping."
+            exit 1
+          fi
+
+      - name: Checkout native AgentScope at the locked commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.NATIVE_REPO }}
+          ref: ${{ env.NATIVE_SHA }}
+          token: ${{ secrets.NATIVE_REPO_TOKEN }}
+          path: agentscope
+          # Full history: `governance:prepare` resolves the commit with
+          # `git rev-parse` and exports it with `git archive`.
+          fetch-depth: 0
+
+      - name: Verify the checkout is the locked commit
+        working-directory: agentscope
+        run: |
+          actual="$(git rev-parse HEAD)"
+          locked="$(node -e "process.stdout.write(require('../agentscope-extensions/packages/console/native-host/lock.json').native_sha)")"
+          echo "workflow=${NATIVE_SHA} lock=${locked} checkout=${actual}"
+          if [ "${actual}" != "${locked}" ] || [ "${locked}" != "${NATIVE_SHA}" ]; then
+            echo "::error::native commit mismatch between the workflow, lock.json and the checkout"
+            exit 1
+          fi
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python package
+        working-directory: agentscope-extensions
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Install console dependencies
+        working-directory: agentscope-extensions/packages/console
+        run: npm install --no-audit --no-fund
+
+      - name: Governance unit tests
+        working-directory: agentscope-extensions/packages/console
+        env:
+          AS_NATIVE_FRONTEND_SRC: ${{ github.workspace }}/agentscope/examples/web_ui/frontend/src
+        run: npm run governance:test
+
+      - name: Compose the locked native host
+        working-directory: agentscope-extensions/packages/console
+        env:
+          ASEXT_NATIVE_REPO: ${{ github.workspace }}/agentscope
+        run: npm run governance:prepare
+
+      # Negative control: a drifted anchor must stop the composition, leave the
+      # native working tree untouched and leave the previous dist alone.
+      - name: Composition guard
+        working-directory: agentscope-extensions/packages/console
+        env:
+          ASEXT_NATIVE_REPO: ${{ github.workspace }}/agentscope
+        run: npm run governance:prepare:test
+
+      - name: Build the composed governance dist
+        working-directory: agentscope-extensions/packages/console
+        env:
+          ASEXT_NATIVE_REPO: ${{ github.workspace }}/agentscope
+        run: npm run governance:build
+
+      - name: Install E2E dependencies
+        working-directory: agentscope-extensions/tests/e2e
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Typecheck E2E specs
+        working-directory: agentscope-extensions/tests/e2e
+        run: npm run typecheck
+
+      - name: Governance E2E
+        working-directory: agentscope-extensions/packages/console
+        run: npm run governance:e2e
+
+      - name: Upload composed dist manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: governance-dist-manifest
+          path: |
+            agentscope-extensions/packages/console/dist-governance/manifest.json
+            agentscope-extensions/packages/console/.work/patch-report.json
+          if-no-files-found: warn
+
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: governance-e2e-artifacts
+          path: agentscope-extensions/tests/e2e/.artifacts
+          if-no-files-found: warn
