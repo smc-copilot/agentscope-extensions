@@ -169,7 +169,11 @@ class InvocationService:
         try:
             binding = self._sessions.authorize_continue(principal, session_id)
         except SessionBindingError as exc:
-            raise InvocationError(str(exc), status_code=exc.status_code) from exc
+            raise InvocationError(
+                str(exc),
+                status_code=exc.status_code,
+                error_code=exc.error_code,
+            ) from exc
 
         expert = self._experts.get_expert(binding.expert_id)
         if expert is None:
@@ -179,11 +183,18 @@ class InvocationService:
             principal.subject,
             self._authz_store,
         )
-        native_session_id = self._sessions.ensure_native_session(
-            binding,
-            native_user_id,
-            self._agentscope,
-        )
+        try:
+            native_session_id = self._sessions.ensure_native_session(
+                binding,
+                native_user_id,
+                self._agentscope,
+            )
+        except SessionBindingError as exc:
+            raise InvocationError(
+                str(exc),
+                status_code=exc.status_code,
+                error_code=exc.error_code,
+            ) from exc
 
         request_id = str(uuid4())
         sub_v, exp_v = self._authz_store.get_versions(
@@ -225,17 +236,28 @@ class InvocationService:
             try:
                 binding = self._sessions.authorize_continue(principal, session_id)
             except SessionBindingError as exc:
-                raise InvocationError(str(exc), status_code=exc.status_code) from exc
+                raise InvocationError(
+                    str(exc),
+                    status_code=exc.status_code,
+                    error_code=exc.error_code,
+                ) from exc
             if binding.expert_id != expert_id:
                 raise InvocationError(
                     "session expert mismatch",
                     status_code=400,
                 )
-            native_session_id = self._sessions.ensure_native_session(
-                binding,
-                native_user_id,
-                self._agentscope,
-            )
+            try:
+                native_session_id = self._sessions.ensure_native_session(
+                    binding,
+                    native_user_id,
+                    self._agentscope,
+                )
+            except SessionBindingError as exc:
+                raise InvocationError(
+                    str(exc),
+                    status_code=exc.status_code,
+                    error_code=exc.error_code,
+                ) from exc
             return binding, native_session_id
 
         try:
@@ -247,7 +269,11 @@ class InvocationService:
                 native_user_id=native_user_id,
             )
         except SessionBindingError as exc:
-            raise InvocationError(str(exc), status_code=exc.status_code) from exc
+            raise InvocationError(
+                str(exc),
+                status_code=exc.status_code,
+                error_code=exc.error_code,
+            ) from exc
 
         if not binding.workspace_id:
             raise InvocationError("session binding missing workspace", status_code=500)
@@ -328,6 +354,11 @@ class InvocationService:
                 agent_id=record.agent_id,
                 timeout_seconds=timeout,
             )
+            reply_text = self._load_reply_text(
+                record,
+                native_session_id,
+                result,
+            )
         except AgentScopeError as exc:
             record.status = InvocationStatus.FAILED
             record.error_code = exc.error_code or "AGENTSCOPE_ERROR"
@@ -352,9 +383,51 @@ class InvocationService:
             raise InvocationError(str(exc), status_code=403) from exc
 
         record.status = InvocationStatus.COMPLETED
-        record.result_summary = json.dumps({"result": result})
+        record.result_summary = json.dumps(
+            {
+                "result": result,
+                "reply_id": result.get("reply_id"),
+                "reply_text": reply_text,
+            },
+        )
         self._store.update(record)
         return InvocationView.from_record(record)
+
+    def _load_reply_text(
+        self,
+        record: InvocationRecord,
+        native_session_id: str,
+        result: dict[str, Any],
+    ) -> str:
+        state = str(result.get("state") or "").lower()
+        reply_id = result.get("reply_id")
+        if state != "finished" or not reply_id:
+            raise AgentScopeError(
+                "input result is not a successful finished reply",
+                status_code=502,
+                error_code="AGENTSCOPE_UNAVAILABLE",
+            )
+        message = self._agentscope.get_session_message(
+            record.native_user_id,
+            native_session_id,
+            str(reply_id),
+            agent_id=record.agent_id,
+        )
+        role = str(message.get("role") or "").lower()
+        if role and role not in ("assistant", "agent"):
+            raise AgentScopeError(
+                f"reply message has unexpected role={role}",
+                status_code=502,
+                error_code="AGENTSCOPE_UNAVAILABLE",
+            )
+        text = AgentScopeClient.extract_message_text(message)
+        if not text:
+            raise AgentScopeError(
+                "reply message has empty text",
+                status_code=502,
+                error_code="AGENTSCOPE_UNAVAILABLE",
+            )
+        return text
 
     def _send_chat(
         self,
@@ -363,6 +436,7 @@ class InvocationService:
         native_session_id: str,
         input_text: str,
     ) -> tuple[str, dict[str, Any]]:
+        # Always poll with the input Msg.id; keep queue/reply ids in summary only.
         message_id = uuid4().hex
         chat_response = self._agentscope.send_chat(
             native_user_id,
@@ -371,9 +445,7 @@ class InvocationService:
             input_text,
             message_id=message_id,
         )
-        queue_item_id = chat_response.get("queue_item_id")
-        poll_id = str(queue_item_id) if queue_item_id else message_id
-        return poll_id, chat_response
+        return message_id, chat_response
 
     def _revoke_runtime(
         self,

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agentscope_extensions.auth.principal import Principal
 
 if TYPE_CHECKING:
     from agentscope_extensions.adapters.agentscope.client import AgentScopeClient
+    from agentscope_extensions.config import Settings
 from agentscope_extensions.authz.epoch import AuthEpochService
 from agentscope_extensions.authz.models import (
     Permission,
@@ -17,6 +18,7 @@ from agentscope_extensions.authz.models import (
 )
 from agentscope_extensions.authz.service import AuthzError, AuthzService
 from agentscope_extensions.authz.store import AuthzStore
+from agentscope_extensions.config import ModelConfigMissingError
 from agentscope_extensions.experts.models import new_id, utc_now
 
 
@@ -29,9 +31,16 @@ def unpack_auth_version(packed: int) -> tuple[int, int]:
 
 
 class SessionBindingError(Exception):
-    def __init__(self, message: str, *, status_code: int = 403) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 403,
+        error_code: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.error_code = error_code
 
 
 class SessionBindingService:
@@ -40,10 +49,31 @@ class SessionBindingService:
         store: AuthzStore,
         authz: AuthzService,
         epoch: AuthEpochService | None = None,
+        settings: Settings | None = None,
     ) -> None:
         self._store = store
         self._authz = authz
         self._epoch = epoch
+        self._settings = settings
+
+    def _resolve_model_configs(
+        self,
+        expert_id: str,
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        if self._settings is None:
+            raise SessionBindingError(
+                "chat model config is required to create a native session",
+                status_code=400,
+                error_code="MODEL_CONFIG_MISSING",
+            )
+        try:
+            return self._settings.resolve_chat_model_configs(expert_id)
+        except ModelConfigMissingError as exc:
+            raise SessionBindingError(
+                str(exc),
+                status_code=400,
+                error_code=ModelConfigMissingError.error_code,
+            ) from exc
 
     def create_binding(
         self,
@@ -70,10 +100,13 @@ class SessionBindingService:
         native_session_id: str | None = None
         if agentscope_client is not None:
             uid = native_user_id or principal.subject
+            primary, fallback = self._resolve_model_configs(expert_id)
             native_session_id = agentscope_client.create_session(
                 uid,
                 agent_id,
                 workspace_id=workspace_id,
+                chat_model_config=primary,
+                fallback_chat_model_config=fallback,
             )
         binding = SessionBinding(
             session_id=session_id,
@@ -175,15 +208,22 @@ class SessionBindingService:
         ws = self.get_workspace_binding(binding.workspace_id)
         if ws.runtime_ref:
             return ws.runtime_ref
+        primary, fallback = self._resolve_model_configs(binding.expert_id)
         native_session_id = agentscope_client.create_session(
             native_user_id,
             binding.agent_id,
             workspace_id=binding.workspace_id,
+            chat_model_config=primary,
+            fallback_chat_model_config=fallback,
         )
-        updated = self._store.set_workspace_runtime_ref(
+        # Prefer an existing ref if a concurrent caller already won the race.
+        again = self.get_workspace_binding(binding.workspace_id)
+        if again.runtime_ref:
+            return again.runtime_ref
+        updated = self._store.set_workspace_runtime_ref_if_empty(
             binding.workspace_id,
             native_session_id,
         )
         if updated is None:
             raise SessionBindingError("workspace not found", status_code=404)
-        return native_session_id
+        return updated.runtime_ref or native_session_id

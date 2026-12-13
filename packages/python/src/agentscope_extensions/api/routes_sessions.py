@@ -29,6 +29,11 @@ def get_session_service(request: Request) -> SessionBindingService:
 
 
 def _map_binding_error(exc: SessionBindingError) -> HTTPException:
+    if exc.error_code:
+        return HTTPException(
+            status_code=exc.status_code,
+            detail={"message": str(exc), "error_code": exc.error_code},
+        )
     return HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
