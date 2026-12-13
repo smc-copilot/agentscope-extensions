@@ -66,11 +66,14 @@ class MockJwtVerifier(JwtVerifier):
             )
         except ValueError:
             actor_context = ActorContext.UNKNOWN
+        app_raw = claims.get("app_id")
+        app_id = str(app_raw).strip() if app_raw else None
         return Principal(
             subject=str(claims["sub"]),
             roles=roles_from_raw(claims.get("roles") or claims.get("role")),
             display_name=claims.get("name"),
             dept_id=claims.get("dept_id"),
+            app_id=app_id or None,
             actor_context=actor_context,
             raw_claims=claims,
         )
@@ -84,6 +87,7 @@ class MockJwtVerifier(JwtVerifier):
         name: str | None = None,
         dept_id: str | None = None,
         actor_context: ActorContext | None = None,
+        app_id: str | None = None,
     ) -> str:
         import time
 
@@ -105,6 +109,8 @@ class MockJwtVerifier(JwtVerifier):
             payload["name"] = name
         if dept_id:
             payload["dept_id"] = dept_id
+        if app_id:
+            payload["app_id"] = app_id
         return jwt.encode(payload, self._secret, algorithm="HS256")
 
 

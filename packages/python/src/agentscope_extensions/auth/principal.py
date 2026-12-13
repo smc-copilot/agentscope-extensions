@@ -46,6 +46,7 @@ class Principal(BaseModel):
     roles: list[Role] = Field(default_factory=list)
     display_name: str | None = None
     dept_id: str | None = None
+    app_id: str | None = None
     actor_context: ActorContext = ActorContext.UNKNOWN
     raw_claims: dict = Field(default_factory=dict)
 

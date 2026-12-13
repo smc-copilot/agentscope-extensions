@@ -62,8 +62,8 @@ class InvocationStore:
                 "invocation_id, request_id, session_id, native_session_id, "
                 "expert_id, agent_id, employee_id, native_user_id, message_id, "
                 "status, result_summary, auth_version, error_code, "
-                "created_at, updated_at"
-                ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "input_digest, app_id, created_at, updated_at"
+                ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     record.invocation_id,
                     record.request_id,
@@ -78,6 +78,8 @@ class InvocationStore:
                     record.result_summary,
                     record.auth_version,
                     record.error_code,
+                    record.input_digest,
+                    record.app_id,
                     _dump_dt(record.created_at),
                     _dump_dt(record.updated_at),
                 ),
@@ -127,6 +129,8 @@ class InvocationStore:
             result_summary=row["result_summary"],
             auth_version=int(row["auth_version"]),
             error_code=row["error_code"],
+            input_digest=row["input_digest"],
+            app_id=row["app_id"],
             created_at=_parse_dt(row["created_at"]),  # type: ignore[arg-type]
             updated_at=_parse_dt(row["updated_at"]),  # type: ignore[arg-type]
         )

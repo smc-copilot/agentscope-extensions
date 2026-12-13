@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS invocation (
   result_summary TEXT,
   auth_version INTEGER NOT NULL DEFAULT 0,
   error_code TEXT,
+  input_digest TEXT,
+  app_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

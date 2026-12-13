@@ -171,6 +171,105 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/expert-governance/subjects:
+    get:
+      summary: Search directory subjects for a governance grant
+      description: |
+        Searches employee, department, and role rows. Inactive or left
+        employees are returned with selectable=false. When the directory
+        has no rows at all the response is 503 DIRECTORY_UNAVAILABLE.
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - in: query
+          name: expert_id
+          schema:
+            type: string
+        - in: query
+          name: subject_type
+          schema:
+            type: string
+            enum: [employee, department, role]
+        - in: query
+          name: q
+          schema:
+            type: string
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: page_size
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Matching directory subjects
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubjectPage"
+        "401":
+          description: Missing identity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Governance manager required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Directory has no rows
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/expert-governance/experts/{expert_id}/effective-access:
+    get:
+      summary: Read-only effective discover and invoke for one employee
+      description: Does not create a session.
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - in: path
+          name: expert_id
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: employee_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Effective access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveAccessView"
+        "401":
+          description: Missing identity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Governance manager required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/experts:
     get:
       summary: List experts (excludes archived by default; no health probe)
@@ -1015,3 +1114,70 @@ components:
         category_id:
           type: string
           nullable: true
+    SubjectCandidate:
+      type: object
+      required: [subject_type, subject_id, selectable]
+      properties:
+        subject_type:
+          type: string
+        subject_id:
+          type: string
+        display_name:
+          type: string
+          nullable: true
+        status:
+          type: string
+          nullable: true
+        selectable:
+          type: boolean
+        dept_id:
+          type: string
+          nullable: true
+    SubjectPage:
+      type: object
+      required: [items, page, page_size, total]
+      properties:
+        expert_id:
+          type: string
+          nullable: true
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SubjectCandidate"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+    EffectivePermission:
+      type: object
+      required: [permission, result, sources]
+      properties:
+        permission:
+          type: string
+        result:
+          type: string
+        sources:
+          type: array
+          items:
+            type: string
+        valid_until:
+          type: string
+          format: date-time
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+    EffectiveAccessView:
+      type: object
+      required: [expert_id, employee_id, discover, invoke]
+      properties:
+        expert_id:
+          type: string
+        employee_id:
+          type: string
+        discover:
+          $ref: "#/components/schemas/EffectivePermission"
+        invoke:
+          $ref: "#/components/schemas/EffectivePermission"

@@ -105,6 +105,15 @@ class Settings(BaseSettings):
     storage_backend: Literal["sqlite", "postgresql"] = "sqlite"
     database_url: str | None = None
     redis_url: str | None = None
+    # When true, discover/invoke and session continue fail closed if Redis
+    # cannot supply the auth epoch. Default false so sqlite unit tests run
+    # without a Redis process.
+    require_redis_epoch: bool = False
+    # When true, a newly created native session must be listed back and match
+    # the caller, agent, and workspace. Default false so tests that stub only
+    # create_session stay green. Production should set this true.
+    verify_native_session_owner: bool = False
+    hindsight_base_url: str | None = None
 
     sqlite_path: Path = Field(
         default_factory=lambda: Path(".data") / "experts.db",
@@ -145,6 +154,15 @@ class Settings(BaseSettings):
         if lowered in ("0", "false", "no", "off"):
             return False
         return text  # CA bundle path
+
+    @model_validator(mode="after")
+    def _storage_backend_requires_url(self) -> Settings:
+        url = (self.database_url or "").strip()
+        if self.storage_backend == "postgresql" and not url:
+            raise ValueError(
+                "database_url is required when storage_backend is postgresql"
+            )
+        return self
 
     @model_validator(mode="after")
     def _production_guards(self) -> Settings:

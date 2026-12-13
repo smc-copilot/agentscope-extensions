@@ -149,7 +149,7 @@ def test_create_invocation_happy_path(
         headers=_auth_headers(employee_token),
         json={
             "expert_id": expert_id,
-            "input": "ignored",
+            "input": "Hello expert",
             "request_id": "req-1",
         },
     )

@@ -12,6 +12,7 @@ import pytest
 
 from agentscope_extensions.auth.principal import ActorContext, Principal, Role
 from agentscope_extensions.authz.models import SessionBinding, SessionBindingStatus
+from agentscope_extensions.config import Settings
 from agentscope_extensions.experts.db import ConnectionGuard, connect, migrate
 from agentscope_extensions.experts.models import Expert, ExpertStatus, new_id, utc_now
 from agentscope_extensions.experts.store import ExpertStore
@@ -110,6 +111,7 @@ def assembly_env(tmp_path: Path) -> dict[str, Any]:
         as_client,
         MagicMock(),
         extension_base_url="http://test",
+        settings=Settings(auth_mode="mock", native_identity_mode="identity_dev_only"),
     )
     return {
         "expert": expert,

@@ -111,6 +111,12 @@ class SubscriptionRequest(BaseModel):
     dept_id: str | None = None
     reason: str = ""
     status: SubscriptionStatus = SubscriptionStatus.PENDING
+    requested_permissions: list[Permission] = Field(
+        default_factory=lambda: [Permission.DISCOVER, Permission.INVOKE]
+    )
+    approved_permissions: list[Permission] | None = None
+    expires_at: datetime | None = None
+    valid_until: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -122,8 +128,16 @@ class SubscriptionRequest(BaseModel):
         expert_id: str,
         dept_id: str | None = None,
         reason: str = "",
+        requested_permissions: list[Permission] | None = None,
+        expires_at: datetime | None = None,
+        valid_until: datetime | None = None,
     ) -> SubscriptionRequest:
         now = utc_now()
+        perms = (
+            list(requested_permissions)
+            if requested_permissions is not None
+            else [Permission.DISCOVER, Permission.INVOKE]
+        )
         return cls(
             request_id=new_id("sub"),
             employee_id=employee_id,
@@ -131,6 +145,9 @@ class SubscriptionRequest(BaseModel):
             dept_id=dept_id,
             reason=reason,
             status=SubscriptionStatus.PENDING,
+            requested_permissions=perms,
+            expires_at=expires_at,
+            valid_until=valid_until or expires_at,
             created_at=now,
             updated_at=now,
         )

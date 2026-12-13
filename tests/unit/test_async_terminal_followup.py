@@ -99,6 +99,7 @@ def test_missing_input_correlation_is_indeterminate():
 
 def test_auth_revocation_never_delivers_reply():
     from agentscope_extensions.authz.service import AuthzError
+    from agentscope_extensions.runtime.invocation import InvocationError
 
     service, record, principal, native = make_service()
     native.wait_input_result.return_value = {"state": "finished", "reply_id": "r"}
@@ -108,9 +109,11 @@ def test_auth_revocation_never_delivers_reply():
         "content": "secret",
     }
     service._authz.ensure_can.side_effect = AuthzError("revoked")
-    result = service.get_invocation(principal, record.invocation_id)
-    assert result.status == InvocationStatus.REVOKED
-    assert not result.result_summary
+    with pytest.raises(InvocationError) as exc:
+        service.get_invocation(principal, record.invocation_id)
+    assert exc.value.status_code == 403
+    assert record.status == InvocationStatus.REVOKED
+    assert "secret" not in (record.result_summary or "")
     native.send_chat.assert_not_called()
 
 
@@ -170,7 +173,8 @@ def test_store_rejects_stale_terminal_overwrite():
         invocation_id TEXT PRIMARY KEY, request_id TEXT, session_id TEXT,
         native_session_id TEXT, expert_id TEXT, agent_id TEXT, employee_id TEXT,
         native_user_id TEXT, message_id TEXT, status TEXT, result_summary TEXT,
-        auth_version INTEGER, error_code TEXT, created_at TEXT, updated_at TEXT
+        auth_version INTEGER, error_code TEXT, input_digest TEXT, app_id TEXT,
+        created_at TEXT, updated_at TEXT
     )""")
     store = InvocationStore(ConnectionGuard(conn))
     record = InvocationRecord.new(

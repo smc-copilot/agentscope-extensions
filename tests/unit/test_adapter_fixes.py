@@ -226,7 +226,7 @@ def test_02_continue_reuses_native_session_and_request_id(
     dup = client.post(
         "/api/v1/invocations",
         headers=_auth_headers(employee_token),
-        json={"expert_id": expert_id, "input": "ignored", "request_id": "req-02"},
+        json={"expert_id": expert_id, "input": "round1", "request_id": "req-02"},
     )
     assert dup.status_code == 201
     assert dup.json()["invocation_id"] == first.json()["invocation_id"]
@@ -555,6 +555,7 @@ def test_06_skill_manifest_paths_and_422_fails_assembly(tmp_path: Path) -> None:
         as_client,
         MagicMock(),
         extension_base_url="http://test",
+        settings=Settings(auth_mode="mock", native_identity_mode="identity_dev_only"),
     )
     binding = SessionBinding(
         session_id="sess_1",
@@ -597,6 +598,7 @@ def test_06_skill_manifest_paths_and_422_fails_assembly(tmp_path: Path) -> None:
         as_client2,
         MagicMock(),
         extension_base_url="http://test",
+        settings=Settings(auth_mode="mock", native_identity_mode="identity_dev_only"),
     )
     binding2 = SessionBinding(
         session_id="sess_2",
@@ -668,6 +670,7 @@ def test_06_existing_skill_without_digest_fails(tmp_path: Path) -> None:
         as_client,
         MagicMock(),
         extension_base_url="http://test",
+        settings=Settings(auth_mode="mock", native_identity_mode="identity_dev_only"),
     )
     binding = SessionBinding(
         session_id="s",

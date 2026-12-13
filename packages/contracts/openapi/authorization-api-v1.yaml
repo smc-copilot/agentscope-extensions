@@ -52,6 +52,18 @@ paths:
           schema: { type: string }
       responses:
         "204": { description: Revoked }
+  /api/v1/grants/{grant_id}/revoke-preview:
+    get:
+      summary: Show whether other sources would still allow access after revoke
+      tags: [authorization]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: grant_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Revoke preview }
   /api/v1/subscription-requests:
     get:
       summary: List subscription requests

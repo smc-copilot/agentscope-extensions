@@ -40,8 +40,50 @@ export interface SubscriptionRequest {
   dept_id: string | null;
   reason: string;
   status: SubscriptionStatus;
+  requested_permissions?: Permission[];
+  approved_permissions?: Permission[] | null;
+  expires_at?: string | null;
+  valid_until?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface SubjectCandidate {
+  subject_type: SubjectType | string;
+  subject_id: string;
+  display_name: string | null;
+  status: string | null;
+  selectable: boolean;
+  dept_id: string | null;
+}
+
+export interface SubjectPage {
+  items: SubjectCandidate[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface EffectivePermission {
+  permission: string;
+  result: string;
+  sources: string[];
+  valid_until: string | null;
+  reason: string | null;
+}
+
+export interface EffectiveAccess {
+  expert_id: string;
+  employee_id: string;
+  discover: EffectivePermission;
+  invoke: EffectivePermission;
+}
+
+export interface RevokePreview {
+  grant_id: string;
+  expert_id: string;
+  discover: { would_allow: boolean; result: string; sources: string[]; reason: string | null };
+  invoke: { would_allow: boolean; result: string; sources: string[]; reason: string | null };
 }
 
 export interface ResourceItem {
@@ -84,16 +126,65 @@ export const downstreamApi = {
   revokeGrant: (grantId: string) =>
     governanceRequest<void>(`/grants/${encode(grantId)}`, { method: "DELETE" }),
 
+  createGrant: (
+    expertId: string,
+    body: {
+      subject_type: SubjectType;
+      subject_id: string;
+      permission: Permission;
+      reason?: string;
+      valid_from?: string;
+      valid_until?: string;
+      effect?: "allow" | "deny";
+    },
+  ) =>
+    governanceRequest<Grant>(`/experts/${encode(expertId)}/grants`, {
+      method: "POST",
+      body,
+    }),
+
+  searchSubjects: (
+    query: { expertId?: string; subjectType?: SubjectType; q?: string; page?: number },
+    signal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams();
+    if (query.expertId) params.set("expert_id", query.expertId);
+    if (query.subjectType) params.set("subject_type", query.subjectType);
+    if (query.q) params.set("q", query.q);
+    if (query.page) params.set("page", String(query.page));
+    return governanceRequest<SubjectPage>(
+      `/expert-governance/subjects?${params.toString()}`,
+      { signal },
+    );
+  },
+
+  effectiveAccess: (expertId: string, employeeId: string, signal?: AbortSignal) =>
+    governanceRequest<EffectiveAccess>(
+      `/expert-governance/experts/${encode(expertId)}/effective-access?employee_id=${encode(employeeId)}`,
+      { signal },
+    ),
+
+  revokePreview: (grantId: string, signal?: AbortSignal) =>
+    governanceRequest<RevokePreview>(`/grants/${encode(grantId)}/revoke-preview`, {
+      signal,
+    }),
+
   listSubscriptionRequests: (expertId: string, signal?: AbortSignal) =>
     governanceRequest<SubscriptionRequest[]>(
       `/subscription-requests?expert_id=${encode(expertId)}`,
       { signal },
     ),
 
-  approveSubscription: (requestId: string, comment = "") =>
+  listApprovalQueue: (signal?: AbortSignal) =>
+    governanceRequest<SubscriptionRequest[]>("/subscription-requests", { signal }),
+
+  approveSubscription: (
+    requestId: string,
+    body: { comment?: string; permissions?: Permission[]; valid_until?: string } = {},
+  ) =>
     governanceRequest<SubscriptionRequest>(
       `/subscription-requests/${encode(requestId)}/approve`,
-      { method: "POST", body: { comment } },
+      { method: "POST", body },
     ),
 
   rejectSubscription: (requestId: string, comment = "") =>

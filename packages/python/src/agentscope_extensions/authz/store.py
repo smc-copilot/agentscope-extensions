@@ -37,6 +37,27 @@ def _dump_dt(value: datetime | None) -> str | None:
     return value.isoformat()
 
 
+def _row_get(row: sqlite3.Row, key: str, default: object = None) -> object:
+    # sqlite3.Row is sequence-like: ``key in row`` checks values, not names.
+    names = row.keys()
+    if key not in names:
+        return default
+    return row[key]
+
+
+def _dump_perms(perms: list[Permission] | None) -> str | None:
+    if perms is None:
+        return None
+    return json.dumps([item.value for item in perms])
+
+
+def _load_perms(raw: object, *, default: list[Permission]) -> list[Permission]:
+    if raw is None or raw == "":
+        return list(default)
+    data = json.loads(str(raw))
+    return [Permission(item) for item in data]
+
+
 class AuthzStore:
     def __init__(self, guard: ConnectionGuard) -> None:
         self._guard = guard
@@ -150,6 +171,138 @@ class AuthzStore:
                 continue
             roles.append(row["role_id"])
         return roles
+
+    def get_employee(self, employee_id: str) -> dict[str, str | None] | None:
+        with self._guard.lock:
+            row = self._guard.conn.execute(
+                "SELECT employee_id, display_name, status, dept_id "
+                "FROM employee_identity WHERE employee_id = ?",
+                (employee_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "employee_id": row["employee_id"],
+            "display_name": row["display_name"],
+            "status": row["status"],
+            "dept_id": row["dept_id"],
+        }
+
+    def get_employee_native_mapping(self, employee_id: str) -> str | None:
+        with self._guard.lock:
+            row = self._guard.conn.execute(
+                "SELECT native_user_id FROM employee_native_mapping "
+                "WHERE employee_id = ?",
+                (employee_id,),
+            ).fetchone()
+        if row is None or not row["native_user_id"]:
+            return None
+        return str(row["native_user_id"])
+
+    def upsert_employee_native_mapping(
+        self,
+        employee_id: str,
+        native_user_id: str,
+        *,
+        source: str,
+    ) -> None:
+        now = _dump_dt(utc_now())
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO employee_native_mapping("
+                "employee_id, native_user_id, source, created_at, updated_at"
+                ") VALUES (?,?,?,?,?) "
+                "ON CONFLICT(employee_id) DO UPDATE SET "
+                "native_user_id = excluded.native_user_id, "
+                "source = excluded.source, "
+                "updated_at = excluded.updated_at",
+                (employee_id, native_user_id, source, now, now),
+            )
+
+    def directory_row_count(self) -> int:
+        total = 0
+        with self._guard.lock:
+            conn = self._guard.conn
+            for table in ("employee_identity", "department", "role_binding"):
+                row = conn.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()
+                total += int(row["n"])
+        return total
+
+    def search_subjects(
+        self,
+        *,
+        subject_type: SubjectType | None,
+        q: str | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[dict[str, object]], int]:
+        needle = (q or "").strip().lower()
+        kind = None if subject_type is None else subject_type.value
+        rows: list[dict[str, object]] = []
+        unselectable = {"inactive", "left", "disabled", "terminated"}
+        with self._guard.lock:
+            conn = self._guard.conn
+            if kind in (None, SubjectType.EMPLOYEE.value):
+                for row in conn.execute(
+                    "SELECT employee_id, display_name, status, dept_id "
+                    "FROM employee_identity ORDER BY employee_id"
+                ).fetchall():
+                    hay = f"{row['employee_id']} {row['display_name'] or ''}".lower()
+                    if needle and needle not in hay:
+                        continue
+                    status = (row["status"] or "").strip()
+                    rows.append(
+                        {
+                            "subject_type": SubjectType.EMPLOYEE.value,
+                            "subject_id": row["employee_id"],
+                            "display_name": row["display_name"],
+                            "status": status or None,
+                            "selectable": status.lower() not in unselectable,
+                            "dept_id": row["dept_id"],
+                        }
+                    )
+            if kind in (None, SubjectType.DEPARTMENT.value):
+                for row in conn.execute(
+                    "SELECT dept_id, name, status FROM department ORDER BY dept_id"
+                ).fetchall():
+                    hay = f"{row['dept_id']} {row['name'] or ''}".lower()
+                    if needle and needle not in hay:
+                        continue
+                    status = (row["status"] or "").strip()
+                    rows.append(
+                        {
+                            "subject_type": SubjectType.DEPARTMENT.value,
+                            "subject_id": row["dept_id"],
+                            "display_name": row["name"],
+                            "status": status or None,
+                            "selectable": status.lower() not in unselectable,
+                            "dept_id": row["dept_id"],
+                        }
+                    )
+            if kind in (None, SubjectType.ROLE.value):
+                seen: set[str] = set()
+                for row in conn.execute(
+                    "SELECT role_id FROM role_binding ORDER BY role_id"
+                ).fetchall():
+                    role_id = str(row["role_id"])
+                    if role_id in seen:
+                        continue
+                    seen.add(role_id)
+                    if needle and needle not in role_id.lower():
+                        continue
+                    rows.append(
+                        {
+                            "subject_type": SubjectType.ROLE.value,
+                            "subject_id": role_id,
+                            "display_name": role_id,
+                            "status": None,
+                            "selectable": True,
+                            "dept_id": None,
+                        }
+                    )
+        total = len(rows)
+        start = max(page - 1, 0) * page_size
+        return rows[start : start + page_size], total
 
     def create_grant(self, grant: Grant) -> Grant:
         with self._tx() as conn:
@@ -308,6 +461,13 @@ class AuthzStore:
         return row is not None
 
     def _row_to_subscription(self, row: sqlite3.Row) -> SubscriptionRequest:
+        default_perms = [Permission.DISCOVER, Permission.INVOKE]
+        approved_raw = _row_get(row, "approved_permissions")
+        approved = (
+            None
+            if approved_raw in (None, "")
+            else _load_perms(approved_raw, default=[])
+        )
         return SubscriptionRequest(
             request_id=row["request_id"],
             employee_id=row["employee_id"],
@@ -315,6 +475,13 @@ class AuthzStore:
             dept_id=row["dept_id"],
             reason=row["reason"] or "",
             status=SubscriptionStatus(row["status"]),
+            requested_permissions=_load_perms(
+                _row_get(row, "requested_permissions"),
+                default=default_perms,
+            ),
+            approved_permissions=approved,
+            expires_at=_parse_dt(_row_get(row, "expires_at")),  # type: ignore[arg-type]
+            valid_until=_parse_dt(_row_get(row, "valid_until")),  # type: ignore[arg-type]
             created_at=_parse_dt(row["created_at"]),  # type: ignore[arg-type]
             updated_at=_parse_dt(row["updated_at"]),  # type: ignore[arg-type]
         )
@@ -338,8 +505,9 @@ class AuthzStore:
             conn.execute(
                 "INSERT INTO subscription_request("
                 "request_id, employee_id, dept_id, expert_id, reason, status, "
-                "created_at, updated_at"
-                ") VALUES (?,?,?,?,?,?,?,?)",
+                "requested_permissions, approved_permissions, expires_at, "
+                "valid_until, created_at, updated_at"
+                ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     request.request_id,
                     request.employee_id,
@@ -347,6 +515,10 @@ class AuthzStore:
                     request.expert_id,
                     request.reason,
                     request.status.value,
+                    _dump_perms(request.requested_permissions),
+                    _dump_perms(request.approved_permissions),
+                    _dump_dt(request.expires_at),
+                    _dump_dt(request.valid_until),
                     _dump_dt(request.created_at),
                     _dump_dt(request.updated_at),
                 ),
@@ -483,10 +655,195 @@ class AuthzStore:
         return self.get_subscription(request_id), record
 
     def cancel_subscription(self, request_id: str) -> SubscriptionRequest | None:
-        sub = self.get_subscription(request_id)
-        if sub is None or sub.status != SubscriptionStatus.PENDING:
-            return sub
-        return self._set_subscription_status(request_id, SubscriptionStatus.CANCELLED)
+        """Move PENDING → CANCELLED. Returns None when the row is not pending."""
+        now = _dump_dt(utc_now())
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE subscription_request SET status = ?, updated_at = ? "
+                "WHERE request_id = ? AND status = ?",
+                (
+                    SubscriptionStatus.CANCELLED.value,
+                    now,
+                    request_id,
+                    SubscriptionStatus.PENDING.value,
+                ),
+            )
+            if cur.rowcount != 1:
+                return None
+            row = conn.execute(
+                "SELECT * FROM subscription_request WHERE request_id = ?",
+                (request_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._row_to_subscription(row)
+
+    def commit_subscription_approval(
+        self,
+        request_id: str,
+        approver_id: str,
+        *,
+        comment: str,
+        approved_permissions: list[Permission],
+        valid_until: datetime | None,
+        grants: list[Grant],
+        audit: AuditEvent,
+    ) -> tuple[SubscriptionRequest | None, ApprovalRecord | None, str | None]:
+        """Approve a pending request, grants, versions, audit, and outbox together.
+
+        Returns ``(None, None, None)`` when the request is no longer pending.
+        """
+        record = ApprovalRecord.new(
+            request_id=request_id,
+            approver_id=approver_id,
+            decision="approved",
+            comment=comment,
+        )
+        now = _dump_dt(utc_now())
+        expiry = _dump_dt(valid_until)
+        event_id = new_id("out")
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE subscription_request SET status = ?, updated_at = ?, "
+                "approved_permissions = ?, expires_at = ?, valid_until = ? "
+                "WHERE request_id = ? AND status = ?",
+                (
+                    SubscriptionStatus.APPROVED.value,
+                    now,
+                    _dump_perms(approved_permissions),
+                    expiry,
+                    expiry,
+                    request_id,
+                    SubscriptionStatus.PENDING.value,
+                ),
+            )
+            if cur.rowcount != 1:
+                return None, None, None
+            conn.execute(
+                "INSERT INTO approval_record("
+                "approval_id, request_id, approver_id, decision, comment, created_at"
+                ") VALUES (?,?,?,?,?,?)",
+                (
+                    record.approval_id,
+                    record.request_id,
+                    record.approver_id,
+                    record.decision,
+                    record.comment,
+                    _dump_dt(record.created_at),
+                ),
+            )
+            for grant in grants:
+                conn.execute(
+                    "INSERT INTO expert_grant("
+                    "grant_id, subject_type, subject_id, expert_id, permission, "
+                    "status, valid_from, valid_until, created_by, reason, "
+                    "created_at, updated_at"
+                    ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        grant.grant_id,
+                        grant.subject_type.value,
+                        grant.subject_id,
+                        grant.expert_id,
+                        grant.permission.value,
+                        grant.status.value,
+                        _dump_dt(grant.valid_from),
+                        _dump_dt(grant.valid_until),
+                        grant.created_by,
+                        grant.reason,
+                        _dump_dt(grant.created_at),
+                        _dump_dt(grant.updated_at),
+                    ),
+                )
+            subject_id = grants[0].subject_id if grants else ""
+            expert_id = grants[0].expert_id if grants else ""
+            if not subject_id or not expert_id:
+                row = conn.execute(
+                    "SELECT employee_id, expert_id FROM subscription_request "
+                    "WHERE request_id = ?",
+                    (request_id,),
+                ).fetchone()
+                subject_id = row["employee_id"]
+                expert_id = row["expert_id"]
+            sub_v = self._bump_version(
+                conn,
+                "auth_subject_version",
+                "subject_id",
+                subject_id,
+                now,
+            )
+            exp_v = self._bump_version(
+                conn,
+                "auth_expert_version",
+                "expert_id",
+                expert_id,
+                now,
+            )
+            conn.execute(
+                "INSERT INTO authorization_audit("
+                "event_id, actor_id, actor_context, subject, expert_id, "
+                "action, decision, reason, timestamp, metadata_json"
+                ") VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    audit.event_id,
+                    audit.actor_id,
+                    audit.actor_context,
+                    audit.subject,
+                    audit.expert_id,
+                    audit.action,
+                    audit.decision,
+                    audit.reason,
+                    _dump_dt(audit.timestamp),
+                    json.dumps(audit.metadata),
+                ),
+            )
+            payload = {
+                "request_id": request_id,
+                "subject_id": subject_id,
+                "expert_id": expert_id,
+                "subject_version": sub_v,
+                "expert_version": exp_v,
+                "grant_ids": [grant.grant_id for grant in grants],
+            }
+            conn.execute(
+                "INSERT INTO outbox_event("
+                "event_id, aggregate_id, event_type, payload_json, created_at"
+                ") VALUES (?,?,?,?,?)",
+                (
+                    event_id,
+                    expert_id,
+                    "subscription.approved",
+                    json.dumps(payload),
+                    now,
+                ),
+            )
+            updated_row = conn.execute(
+                "SELECT * FROM subscription_request WHERE request_id = ?",
+                (request_id,),
+            ).fetchone()
+        if updated_row is None:
+            return None, None, None
+        return self._row_to_subscription(updated_row), record, event_id
+
+    @staticmethod
+    def _bump_version(
+        conn: sqlite3.Connection,
+        table: str,
+        key_column: str,
+        key: str,
+        now: str | None,
+    ) -> int:
+        conn.execute(
+            f"INSERT INTO {table}({key_column}, version, updated_at) "
+            f"VALUES (?, 1, ?) "
+            f"ON CONFLICT({key_column}) DO UPDATE SET "
+            "version = version + 1, updated_at = excluded.updated_at",
+            (key, now),
+        )
+        row = conn.execute(
+            f"SELECT version FROM {table} WHERE {key_column} = ?",
+            (key,),
+        ).fetchone()
+        return int(row["version"])
 
     def bump_subject_version(self, subject_id: str) -> int:
         now = _dump_dt(utc_now())
