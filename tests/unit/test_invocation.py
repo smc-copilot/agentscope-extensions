@@ -66,8 +66,12 @@ def test_create_invocation_happy_path(
         workspace_id: str | None = None,
         name: str | None = None,
         knowledge_config: dict[str, Any] | None = None,
+        chat_model_config: dict[str, Any] | None = None,
+        fallback_chat_model_config: dict[str, Any] | None = None,
     ) -> str:
         assert user_id == "user-employee"
+        assert chat_model_config is not None
+        assert chat_model_config["credential_id"] == "cred_test_fake"
         return "native_sess_1"
 
     def fake_send_chat(
@@ -83,7 +87,7 @@ def test_create_invocation_happy_path(
         return {
             "status": "queued",
             "session_id": session_id,
-            "queue_item_id": message_id or "q1",
+            "queue_item_id": "q_other",
         }
 
     def fake_wait(
@@ -95,11 +99,26 @@ def test_create_invocation_happy_path(
         timeout_seconds: float = 120.0,
         poll_interval: float = 1.0,
     ) -> dict[str, Any]:
-        return {"state": "reply", "reply_id": "r1", "message_id": message_id}
+        return {"state": "finished", "reply_id": "r1", "message_id": message_id}
+
+    def fake_get_message(
+        user_id: str,
+        session_id: str,
+        message_id: str,
+        *,
+        agent_id: str,
+    ) -> dict[str, Any]:
+        assert message_id == "r1"
+        return {
+            "id": "r1",
+            "role": "assistant",
+            "content": [{"type": "text", "text": "hello back"}],
+        }
 
     monkeypatch.setattr(as_client, "create_session", fake_create_session)
     monkeypatch.setattr(as_client, "send_chat", fake_send_chat)
     monkeypatch.setattr(as_client, "wait_input_result", fake_wait)
+    monkeypatch.setattr(as_client, "get_session_message", fake_get_message)
 
     resp = client.post(
         "/api/v1/invocations",
@@ -168,13 +187,22 @@ def test_session_message_reuses_binding(
         lambda *_a, **_k: {
             "status": "queued",
             "session_id": "native_existing",
-            "queue_item_id": "m1",
+            "queue_item_id": "q_other",
         },
     )
     monkeypatch.setattr(
         as_client,
         "wait_input_result",
-        lambda *_a, **_k: {"state": "reply"},
+        lambda *_a, **_k: {"state": "finished", "reply_id": "r1"},
+    )
+    monkeypatch.setattr(
+        as_client,
+        "get_session_message",
+        lambda *_a, **_k: {
+            "id": "r1",
+            "role": "assistant",
+            "content": [{"type": "text", "text": "follow-up ok"}],
+        },
     )
 
     resp = client.post(
@@ -231,14 +259,23 @@ def test_auth_revoke_interrupts(
     monkeypatch.setattr(
         as_client,
         "send_chat",
-        lambda *_a, **_k: {"status": "queued", "queue_item_id": "mid"},
+        lambda *_a, **_k: {"status": "queued", "queue_item_id": "q_other"},
     )
 
     def fake_wait(*_a, **_k) -> dict[str, Any]:
         phase["after_wait"] = True
-        return {"state": "reply"}
+        return {"state": "finished", "reply_id": "r1"}
 
     monkeypatch.setattr(as_client, "wait_input_result", fake_wait)
+    monkeypatch.setattr(
+        as_client,
+        "get_session_message",
+        lambda *_a, **_k: {
+            "id": "r1",
+            "role": "assistant",
+            "content": [{"type": "text", "text": "bye"}],
+        },
+    )
 
     def fake_interrupt(user_id, session_id, *, agent_id: str) -> None:
         interrupted.append(session_id)

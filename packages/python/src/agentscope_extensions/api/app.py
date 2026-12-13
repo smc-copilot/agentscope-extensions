@@ -80,6 +80,7 @@ def create_app(
         authz_store,
         authz_service,
         epoch_service,
+        settings=settings,
     )
     as_client = agentscope_client or _build_agentscope_client(settings)
     verifier = jwt_verifier or build_verifier(settings)

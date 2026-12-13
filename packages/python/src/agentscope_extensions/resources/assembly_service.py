@@ -373,28 +373,55 @@ class AssemblyService:
                 "skill asset path is not a directory",
                 status_code=400,
             )
+        skill_root = str(item.resource_ref).strip().strip("/")
+        if not skill_root:
+            raise AgentScopeError(
+                "skill resource_ref is required as upload root",
+                status_code=400,
+            )
         files: list[tuple[str, bytes]] = []
         for path in skill_path.rglob("*"):
-            if path.is_file():
-                rel = path.relative_to(skill_path).as_posix()
-                files.append((rel, path.read_bytes()))
+            if not path.is_file():
+                continue
+            rel = path.relative_to(skill_path).as_posix()
+            files.append((f"{skill_root}/{rel}", path.read_bytes()))
+        files.sort(key=lambda item: item[0])
+        skill_md = f"{skill_root}/SKILL.md"
+        if not any(p == skill_md for p, _ in files):
+            raise AgentScopeError(
+                f"skill package missing required {skill_md}",
+                status_code=400,
+            )
         manifest = {
-            "name": item.resource_ref,
-            "version": item.version or "0.0.0",
+            "entries": [
+                {"path": path, "size": len(content)} for path, content in files
+            ],
         }
         existing = self._agentscope.list_workspace_skills(
             native_user,
             agent_id,
             native_session,
         )
-        names = {
-            str(s.get("name", s)) if isinstance(s, dict) else str(s) for s in existing
-        }
-        if item.resource_ref not in names:
-            self._agentscope.upload_workspace_skill(
-                native_user,
-                agent_id,
-                native_session,
-                files=files,
-                manifest=manifest,
+        for skill in existing:
+            name = (
+                str(skill.get("name", skill)) if isinstance(skill, dict) else str(skill)
             )
+            if name != item.resource_ref:
+                continue
+            remote_digest = None
+            if isinstance(skill, dict):
+                remote_digest = skill.get("digest") or skill.get("content_digest")
+            if item.digest and remote_digest and str(remote_digest) == str(item.digest):
+                return
+            raise AgentScopeError(
+                f"skill {item.resource_ref!r} already exists and digest "
+                "cannot be confirmed; refusing silent overwrite",
+                status_code=409,
+            )
+        self._agentscope.upload_workspace_skill(
+            native_user,
+            agent_id,
+            native_session,
+            files=files,
+            manifest=manifest,
+        )

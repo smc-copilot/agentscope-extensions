@@ -15,6 +15,15 @@ from agentscope_extensions.auth.principal import ActorContext, Role
 from agentscope_extensions.auth.verifiers import MockJwtVerifier
 from agentscope_extensions.config import Settings
 
+_TEST_CHAT_MODEL_CONFIG = json.dumps(
+    {
+        "type": "openai",
+        "credential_id": "cred_test_fake",
+        "model": "gpt-test",
+        "parameters": {"temperature": 0},
+    }
+)
+
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
@@ -29,6 +38,7 @@ def settings(tmp_path: Path) -> Settings:
         native_ui_base_url="http://native.test",
         native_ui_agent_path_template="/chat/{agent_id}",
         cors_origins=["http://localhost:5173"],
+        chat_model_config=_TEST_CHAT_MODEL_CONFIG,
     )
 
 

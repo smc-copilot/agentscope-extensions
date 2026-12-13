@@ -192,6 +192,8 @@ class AgentScopeClient:
         workspace_id: str | None = None,
         name: str | None = None,
         knowledge_config: dict[str, Any] | None = None,
+        chat_model_config: dict[str, Any] | None = None,
+        fallback_chat_model_config: dict[str, Any] | None = None,
     ) -> str:
         body: dict[str, Any] = {"agent_id": agent_id}
         if workspace_id is not None:
@@ -200,6 +202,10 @@ class AgentScopeClient:
             body["name"] = name
         if knowledge_config is not None:
             body["knowledge_config"] = knowledge_config
+        if chat_model_config is not None:
+            body["chat_model_config"] = chat_model_config
+        if fallback_chat_model_config is not None:
+            body["fallback_chat_model_config"] = fallback_chat_model_config
         try:
             response = self._client.post(
                 "/sessions/",
@@ -279,10 +285,35 @@ class AgentScopeClient:
         timeout_seconds: float = 120.0,
         poll_interval: float = 1.0,
     ) -> dict[str, Any]:
-        """Poll ``GET /sessions/{session_id}/inputs/{message_id}/result``."""
+        """Poll ``GET /sessions/{session_id}/inputs/{message_id}/result``.
+
+        Continues while state is ``unknown`` / ``reply`` / pending-class.
+        Succeeds only on ``finished`` with a ``reply_id``. Other terminal
+        states (exception / interrupt / finished without reply) raise.
+        Timeout always raises ``AGENTSCOPE_TIMEOUT`` (never returns last poll).
+        """
         deadline = time.monotonic() + timeout_seconds
-        last: dict[str, Any] | None = None
-        pending_states = frozenset({"pending", "started", "queued", "steering"})
+        waiting_states = frozenset(
+            {
+                "pending",
+                "started",
+                "queued",
+                "steering",
+                "unknown",
+                "reply",
+            }
+        )
+        failure_states = frozenset(
+            {
+                "exception",
+                "error",
+                "failed",
+                "interrupt",
+                "interrupted",
+                "cancelled",
+                "canceled",
+            }
+        )
         while time.monotonic() < deadline:
             try:
                 response = self._client.get(
@@ -296,16 +327,91 @@ class AgentScopeClient:
                 self._raise_http(response, action="input result")
             last = response.json()
             state = str(last.get("state") or "").lower()
-            if state and state not in pending_states:
+            if not state or state in waiting_states:
+                time.sleep(poll_interval)
+                continue
+            if state in failure_states:
+                raise AgentScopeError(
+                    f"input result failed with state={state}",
+                    status_code=502,
+                    error_code="AGENTSCOPE_UNAVAILABLE",
+                )
+            if state == "finished":
+                reply_id = last.get("reply_id")
+                if not reply_id:
+                    raise AgentScopeError(
+                        "input finished without reply_id",
+                        status_code=502,
+                        error_code="AGENTSCOPE_UNAVAILABLE",
+                    )
                 return last
-            time.sleep(poll_interval)
-        if last is not None:
-            return last
+            raise AgentScopeError(
+                f"unexpected input result state={state}",
+                status_code=502,
+                error_code="AGENTSCOPE_UNAVAILABLE",
+            )
         raise AgentScopeError(
             "input result poll timed out",
             status_code=504,
             error_code="AGENTSCOPE_TIMEOUT",
         )
+
+    def get_session_message(
+        self,
+        user_id: str,
+        session_id: str,
+        message_id: str,
+        *,
+        agent_id: str,
+    ) -> dict[str, Any]:
+        """Fetch one message by id from ``GET /sessions/{session_id}/messages``."""
+        try:
+            response = self._client.get(
+                f"/sessions/{session_id}/messages",
+                headers=self._headers(user_id),
+                params={"agent_id": agent_id},
+            )
+        except httpx.HTTPError as exc:
+            raise self._map_transport(exc) from exc
+        if response.status_code >= 400:
+            self._raise_http(response, action="list session messages")
+        payload = response.json()
+        messages: list[Any]
+        if isinstance(payload, list):
+            messages = payload
+        elif isinstance(payload, dict):
+            raw = payload.get("messages")
+            messages = list(raw) if isinstance(raw, list) else []
+        else:
+            messages = []
+        for item in messages:
+            if not isinstance(item, dict):
+                continue
+            mid = item.get("id") or item.get("message_id")
+            if str(mid) == str(message_id):
+                return item
+        raise AgentScopeError(
+            f"session message not found: {message_id}",
+            status_code=404,
+            error_code="AGENTSCOPE_UNAVAILABLE",
+        )
+
+    @staticmethod
+    def extract_message_text(message: dict[str, Any]) -> str:
+        """Extract non-empty text from a native Msg-like payload."""
+        content = message.get("content")
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+        parts: list[str] = []
+        if isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict):
+                    text = block.get("text")
+                    if isinstance(text, str) and text.strip():
+                        parts.append(text.strip())
+                elif isinstance(block, str) and block.strip():
+                    parts.append(block.strip())
+        return "\n".join(parts).strip()
 
     def interrupt_session(
         self,

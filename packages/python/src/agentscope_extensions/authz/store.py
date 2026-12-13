@@ -629,6 +629,29 @@ class AuthzStore:
                 return None
         return self.get_workspace_binding(workspace_id)
 
+    def set_workspace_runtime_ref_if_empty(
+        self,
+        workspace_id: str,
+        runtime_ref: str,
+    ) -> WorkspaceBinding | None:
+        """Set ``runtime_ref`` only when currently null (concurrent create)."""
+        now = _dump_dt(utc_now())
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE workspace_binding SET runtime_ref = ?, updated_at = ? "
+                "WHERE workspace_id = ? AND (runtime_ref IS NULL OR runtime_ref = '')",
+                (runtime_ref, now, workspace_id),
+            )
+            if cur.rowcount == 0:
+                # Workspace missing, or another writer already set the ref.
+                row = conn.execute(
+                    "SELECT workspace_id FROM workspace_binding WHERE workspace_id = ?",
+                    (workspace_id,),
+                ).fetchone()
+                if row is None:
+                    return None
+        return self.get_workspace_binding(workspace_id)
+
     def get_workspace_binding(self, workspace_id: str) -> WorkspaceBinding | None:
         with self._guard.lock:
             row = self._guard.conn.execute(

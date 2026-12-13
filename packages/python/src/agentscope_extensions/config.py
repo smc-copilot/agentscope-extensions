@@ -2,14 +2,48 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PLACEHOLDER_FORWARD_SECRET = "change-me-identity-forward-secret"
+
+
+class ModelConfigMissingError(ValueError):
+    """Raised when no ChatModelConfig is available for session create."""
+
+    error_code = "MODEL_CONFIG_MISSING"
+
+
+def _parse_json_object(raw: str | None, *, field: str) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{field} must be valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise ValueError(f"{field} must be a JSON object")
+    return payload
+
+
+def _parse_json_map(raw: str | None, *, field: str) -> dict[str, dict[str, Any]]:
+    payload = _parse_json_object(raw, field=field)
+    if payload is None:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for key, value in payload.items():
+        if not isinstance(value, dict):
+            raise ValueError(f"{field}[{key}] must be a JSON object")
+        out[str(key)] = value
+    return out
 
 
 class Settings(BaseSettings):
@@ -53,6 +87,12 @@ class Settings(BaseSettings):
     # true / false / path to CA bundle
     agentscope_tls_verify: bool | str = True
     agentscope_origin: str | None = None
+
+    # Native ChatModelConfig JSON (type/credential_id/model/parameters).
+    chat_model_config: str | None = None
+    fallback_chat_model_config: str | None = None
+    # Optional per-expert overrides: {expert_id: ChatModelConfig}.
+    expert_chat_model_configs: str | None = None
 
     storage_backend: Literal["sqlite", "postgresql"] = "sqlite"
     database_url: str | None = None
@@ -122,6 +162,37 @@ class Settings(BaseSettings):
                 "gateway_service_account in production"
             )
         return self
+
+    def resolve_chat_model_configs(
+        self,
+        expert_id: str | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Resolve primary (+ optional fallback) ChatModelConfig for session create.
+
+        Priority: ``expert_chat_model_configs[expert_id]`` → ``chat_model_config``.
+        """
+        expert_map = _parse_json_map(
+            self.expert_chat_model_configs,
+            field="ASEXT_EXPERT_CHAT_MODEL_CONFIGS",
+        )
+        primary: dict[str, Any] | None = None
+        if expert_id and expert_id in expert_map:
+            primary = expert_map[expert_id]
+        if primary is None:
+            primary = _parse_json_object(
+                self.chat_model_config,
+                field="ASEXT_CHAT_MODEL_CONFIG",
+            )
+        if primary is None:
+            raise ModelConfigMissingError(
+                "ASEXT_CHAT_MODEL_CONFIG (or expert override) is required "
+                "to create a native AgentScope session"
+            )
+        fallback = _parse_json_object(
+            self.fallback_chat_model_config,
+            field="ASEXT_FALLBACK_CHAT_MODEL_CONFIG",
+        )
+        return primary, fallback
 
 
 @lru_cache
