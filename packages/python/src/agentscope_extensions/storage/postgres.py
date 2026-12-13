@@ -104,6 +104,9 @@ def migrate_postgres(conn: Any) -> None:
         "created_at TEXT NOT NULL, "
         "updated_at TEXT NOT NULL)"
     )
+    from agentscope_extensions.experts.db import _ensure_platform_members
+
+    _ensure_platform_members(conn)
     row = conn.execute("SELECT MAX(version) AS version FROM schema_version").fetchone()
     current = 0 if row is None or row["version"] is None else int(row["version"])
     if current < SCHEMA_VERSION:

@@ -1,6 +1,18 @@
 {
   "governance": {
     "nav": "Expert governance",
+    "members": {
+      "nav": "Members",
+      "open": "Open member",
+      "search": "Search members",
+      "subject": "Person",
+      "roles": "Roles",
+      "status": "Status",
+      "edit": "Edit",
+      "suspend": "Suspend",
+      "restore": "Restore",
+      "expert": "Delegated expert id"
+    },
     "tabs": {
       "all": "All",
       "unmanaged": "Not managed",

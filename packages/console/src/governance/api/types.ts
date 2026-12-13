@@ -197,6 +197,10 @@ export interface MeResponse {
   can_manage_experts: boolean;
   can_approve?: boolean;
   auth_source?: string;
+  member_status?: string;
+  platform_roles?: string[];
+  mapping_status?: string;
+  member_version?: number | null;
 }
 
 /** Structured half of `ErrorResponse.detail`; strings are normalised into it. */

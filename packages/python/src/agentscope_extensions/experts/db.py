@@ -10,7 +10,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 ACTIVE_BINDING_INDEX = "uq_experts_active_agent"
 ACTIVE_BINDING_PREDICATE = "deleted_at IS NULL AND status IN ('draft','active')"
@@ -185,6 +185,69 @@ def _ensure_phase2_columns(conn: sqlite3.Connection) -> None:
     )
 
 
+def _ensure_platform_members(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS platform_member ("
+        "member_id TEXT PRIMARY KEY,"
+        "identity_source TEXT NOT NULL,"
+        "external_subject TEXT NOT NULL,"
+        "display_name TEXT,"
+        "dept_id TEXT,"
+        "status TEXT NOT NULL,"
+        "version INTEGER NOT NULL,"
+        "mapping_status TEXT NOT NULL,"
+        "identity_checked_at TEXT,"
+        "created_at TEXT NOT NULL,"
+        "updated_at TEXT NOT NULL,"
+        "UNIQUE(identity_source, external_subject)"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS platform_member_role ("
+        "id TEXT PRIMARY KEY,"
+        "member_id TEXT NOT NULL,"
+        "role TEXT NOT NULL,"
+        "granted_by TEXT NOT NULL,"
+        "status TEXT NOT NULL,"
+        "created_at TEXT NOT NULL,"
+        "updated_at TEXT NOT NULL"
+        ")"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_member_role_active "
+        "ON platform_member_role(member_id, role) WHERE status = 'active'"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS expert_delegation ("
+        "id TEXT PRIMARY KEY,"
+        "member_id TEXT NOT NULL,"
+        "expert_id TEXT NOT NULL,"
+        "status TEXT NOT NULL,"
+        "granted_by TEXT NOT NULL,"
+        "valid_from TEXT,"
+        "valid_until TEXT,"
+        "revoked_at TEXT,"
+        "created_at TEXT NOT NULL,"
+        "updated_at TEXT NOT NULL"
+        ")"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_delegation_active "
+        "ON expert_delegation(member_id, expert_id) WHERE status = 'active'"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS platform_member_audit ("
+        "id TEXT PRIMARY KEY,"
+        "member_id TEXT NOT NULL,"
+        "actor_id TEXT NOT NULL,"
+        "action TEXT NOT NULL,"
+        "reason TEXT,"
+        "detail_json TEXT,"
+        "created_at TEXT NOT NULL"
+        ")"
+    )
+
+
 def migrate(conn: sqlite3.Connection) -> None:
     sql = (
         resources.files("agentscope_extensions.experts")
@@ -291,6 +354,13 @@ def migrate(conn: sqlite3.Connection) -> None:
             (9,),
         )
         current = 9
+    if current < 10:
+        _ensure_platform_members(conn)
+        conn.execute(
+            "INSERT INTO schema_version(version) VALUES (?)",
+            (10,),
+        )
+        current = 10
     # Fresh installs via schema.sql still need the unique indexes and orphan
     # table (schema.sql creates tables; unique indexes are migration-only
     # because an upgraded database may still hold duplicates).
@@ -300,6 +370,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     _ensure_binding_conflicts(conn)
     _ensure_native_owner_column(conn)
     _ensure_phase2_columns(conn)
+    _ensure_platform_members(conn)
     _ensure_active_binding_unique(conn)
     conn.commit()
 

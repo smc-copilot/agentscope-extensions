@@ -1,6 +1,18 @@
 {
   "governance": {
     "nav": "专家治理",
+    "members": {
+      "nav": "成员管理",
+      "open": "开通成员",
+      "search": "搜索成员",
+      "subject": "人员",
+      "roles": "角色",
+      "status": "状态",
+      "edit": "编辑",
+      "suspend": "停用",
+      "restore": "恢复",
+      "expert": "委派的专家"
+    },
     "tabs": {
       "all": "全部",
       "unmanaged": "待纳管",

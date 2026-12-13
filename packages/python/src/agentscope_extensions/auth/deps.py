@@ -143,8 +143,8 @@ async def get_principal(
         )
         principal.raw_claims["actor_context"] = principal.actor_context.value
         _reject_spoofed_user_id(principal, x_user_id)
-        request.state.principal = principal
-        return principal
+        request.state.principal = _gated(request, principal)
+        return request.state.principal
 
     # mock mode
     if not authorization or not authorization.lower().startswith("bearer "):
@@ -176,8 +176,23 @@ async def get_principal(
         )
     principal.raw_claims["actor_context"] = principal.actor_context.value
     _reject_spoofed_user_id(principal, x_user_id)
-    request.state.principal = principal
-    return principal
+    request.state.principal = _gated(request, principal)
+    return request.state.principal
+
+
+def _gated(request: Request, principal: Principal) -> Principal:
+    settings = getattr(request.app.state, "settings", None)
+    members = getattr(request.app.state, "member_service", None)
+    if settings is None or getattr(settings, "member_gate", "off") != "on":
+        claims = dict(principal.raw_claims)
+        claims.setdefault("member_status", "not_enabled")
+        claims.setdefault("platform_roles", [])
+        claims.setdefault("mapping_status", "not_enabled")
+        claims.setdefault("member_version", None)
+        return principal.model_copy(update={"raw_claims": claims})
+    if members is None:
+        return principal
+    return members.apply_gate(principal)
 
 
 async def require_manager(

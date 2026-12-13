@@ -99,6 +99,10 @@ class GovernanceService:
         self._store = store
         self._agentscope = agentscope
         self._settings = settings
+        self._members = None
+
+    def bind_members(self, members: object) -> None:
+        self._members = members
 
     # --- scope ---
     def scope_owner(self, principal: Principal) -> str | None:
@@ -108,8 +112,15 @@ class GovernanceService:
         return principal.subject
 
     def in_scope(self, principal: Principal, expert: Expert) -> bool:
-        owner = self.scope_owner(principal)
-        return owner is None or expert.owner_id == owner
+        if self._settings.member_gate != "on":
+            owner = self.scope_owner(principal)
+            return owner is None or expert.owner_id == owner
+        if Role.PLATFORM_ADMIN in principal.roles:
+            return True
+        if expert.owner_id == principal.subject:
+            return True
+        has = getattr(self._members, "has_delegation", None)
+        return bool(has and has(principal.subject, expert.expert_id))
 
     # --- native identity + health ---
     def native_user(self, principal: Principal) -> tuple[str | None, SourceState]:
@@ -158,10 +169,20 @@ class GovernanceService:
 
         scope_owner = self.scope_owner(principal)
         try:
-            experts = self._store.list_experts(
-                owner_id=scope_owner,
-                include_archived=True,
-            )
+            if (
+                self._settings.member_gate == "on"
+                and Role.PLATFORM_ADMIN not in principal.roles
+            ):
+                experts = [
+                    expert
+                    for expert in self._store.list_experts(include_archived=True)
+                    if self.in_scope(principal, expert)
+                ]
+            else:
+                experts = self._store.list_experts(
+                    owner_id=scope_owner,
+                    include_archived=True,
+                )
             conflicts = self._store.conflicted_agent_ids()
             bound_agent_ids = self._store.active_binding_agent_ids()
             governance_status = SourceStatus(
