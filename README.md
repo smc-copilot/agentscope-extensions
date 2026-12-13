@@ -8,9 +8,11 @@ native identity**; this repo consumes a trusted principal and authorizes Expert 
 The AgentScope fork (`smc-copilot/agentscope`) stays a clean upstream mirror
 plus minimum core patches. Business code does not go there.
 
-**Status:** Phase 1 Expert management is on `main`. Default local auth is Mock
-JWT (`ASEXT_AUTH_MODE=mock`). Production path is `ASEXT_AUTH_MODE=forwarded`
-(AgentScope-forwarded identity). Phase 0 V1.1 closeout lives in
+**Status:** Phase 1 Expert management is on `main`. Auth defaults to
+`ASEXT_AUTH_MODE=forwarded` (AgentScope-forwarded identity) with
+`ASEXT_NATIVE_IDENTITY_MODE=forwarded_header`; Mock JWT
+(`ASEXT_AUTH_MODE=mock`) must be opted into explicitly for local work and is
+rejected in production. Phase 0 V1.1 closeout lives in
 `deliverables/phase-00/` (no historical Adapter migration gate; no Extension
 Casdoor stack).
 

@@ -1,0 +1,170 @@
+{
+    "schema":  "asext.verify-phase1/1",
+    "prd":  "PRD-01 V1.1 (Phase 1 remediation)",
+    "generated_at":  "2026-12-13T08:21:28.5319277Z",
+    "repo":  {
+                 "root":  "D:\\git\\agents-platform\\agentscope-extensions",
+                 "branch":  "fix/phase1-native-expert-governance",
+                 "commit":  "8a9e27895a93b7acf56d18ad81d8500be54c8c0c",
+                 "dirty":  true
+             },
+    "native":  {
+                   "repo":  "D:\\git\\agents-platform\\agentscope",
+                   "locked_sha":  "2a736ad65c8be91f59717bb6093af0d8f7633a98",
+                   "lockfile_sha256":  "fccb32980c06609881e97f81477fef86e2aed7325940cd1a4d57a9c0ff35dd0a",
+                   "frontend_src":  "D:\\git\\agents-platform\\agentscope\\examples\\web_ui\\frontend\\src"
+               },
+    "options":  {
+                    "build":  true,
+                    "e2e":  true,
+                    "python_build":  true
+                },
+    "tools":  {
+                  "powershell":  "5.1.19041.1",
+                  "python":  "Python 3.12.10",
+                  "ruff":  "ruff 0.15.12",
+                  "node":  "v24.14.1",
+                  "npm":  "11.11.0",
+                  "pnpm":  "11.11.0"
+              },
+    "steps":  [
+                  {
+                      "id":  "ruff-check",
+                      "name":  "Ruff lint",
+                      "command":  "ruff check packages/python/src tests",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  0.02,
+                      "started_at":  "2026-12-13T08:19:48.0652774Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\ruff-check.log",
+                      "skip_reason":  null
+                  },
+                  {
+                      "id":  "ruff-format",
+                      "name":  "Ruff format check",
+                      "command":  "ruff format --check packages/python/src tests",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  0.03,
+                      "started_at":  "2026-12-13T08:19:48.1008179Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\ruff-format.log",
+                      "skip_reason":  null
+                  },
+                  {
+                      "id":  "pytest-unit",
+                      "name":  "Unit tests",
+                      "command":  "python -m pytest tests/unit --junitxml=D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\junit-unit.xml",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  23.29,
+                      "started_at":  "2026-12-13T08:19:48.1327048Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\pytest-unit.log",
+                      "skip_reason":  null
+                  },
+                  {
+                      "id":  "openapi-contract",
+                      "name":  "OpenAPI contract",
+                      "command":  "python scripts/check_openapi.py",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  1.47,
+                      "started_at":  "2026-12-13T08:20:11.4272502Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\openapi-contract.log",
+                      "skip_reason":  null
+                  },
+                  {
+                      "id":  "python-build",
+                      "name":  "Python sdist + wheel",
+                      "command":  "python -m build",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  5.77,
+                      "started_at":  "2026-12-13T08:20:12.9000788Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\python-build.log",
+                      "skip_reason":  null
+                  },
+                  {
+                      "id":  "console-unit",
+                      "name":  "Console governance unit tests",
+                      "command":  "npm run governance:test",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions\\packages\\console",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  1.45,
+                      "started_at":  "2026-12-13T08:20:18.6743047Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\console-unit.log",
+                      "skip_reason":  null
+                  },
+                  {
+                      "id":  "console-prepare",
+                      "name":  "Compose locked native host (prepare)",
+                      "command":  "npm run governance:prepare",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions\\packages\\console",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  13.88,
+                      "started_at":  "2026-12-13T08:20:20.1234574Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\console-prepare.log",
+                      "skip_reason":  null
+                  },
+                  {
+                      "id":  "console-prepare-guard",
+                      "name":  "Composition guard (prepare.test)",
+                      "command":  "npm run governance:prepare:test",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions\\packages\\console",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  1,
+                      "started_at":  "2026-12-13T08:20:34.0026518Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\console-prepare-guard.log",
+                      "skip_reason":  null
+                  },
+                  {
+                      "id":  "console-build",
+                      "name":  "Composed governance build",
+                      "command":  "npm run governance:build",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions\\packages\\console",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  43.14,
+                      "started_at":  "2026-12-13T08:20:35.0015151Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\console-build.log",
+                      "skip_reason":  null
+                  },
+                  {
+                      "id":  "e2e-typecheck",
+                      "name":  "E2E spec typecheck",
+                      "command":  "npm run typecheck",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions\\tests\\e2e",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  0.92,
+                      "started_at":  "2026-12-13T08:21:18.1435404Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\e2e-typecheck.log",
+                      "skip_reason":  null
+                  },
+                  {
+                      "id":  "governance-e2e",
+                      "name":  "Governance E2E (Playwright)",
+                      "command":  "npm run governance:e2e",
+                      "cwd":  "D:\\git\\agents-platform\\agentscope-extensions\\packages\\console",
+                      "status":  "passed",
+                      "exit_code":  0,
+                      "duration_seconds":  9.36,
+                      "started_at":  "2026-12-13T08:21:19.0649814Z",
+                      "log":  "D:\\git\\agents-platform\\agentscope-extensions\\deliverables\\phase-01\\remediation-v1.1\\evidence\\logs\\governance-e2e.log",
+                      "skip_reason":  null
+                  }
+              ],
+    "totals":  {
+                   "passed":  11,
+                   "failed":  0,
+                   "skipped":  0
+               },
+    "verdict":  "PASS"
+}

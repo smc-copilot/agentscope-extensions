@@ -15,6 +15,13 @@ from agentscope_extensions.adapters.agentscope.client import (
 pytestmark = pytest.mark.unit
 
 
+def _client(handler) -> AgentScopeClient:  # noqa: ANN001
+    return AgentScopeClient(
+        "http://agentscope.test",
+        transport=httpx.MockTransport(handler),
+    )
+
+
 def test_create_agent_sends_trusted_user_header() -> None:
     seen: dict[str, str] = {}
 
@@ -119,4 +126,122 @@ def test_timeout_maps_to_504() -> None:
         client.list_agents("u")
     assert exc_info.value.error_code == "AGENTSCOPE_TIMEOUT"
     assert exc_info.value.status_code == 504
+    client.close()
+
+
+def test_list_result_projects_minimal_fields() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "agents": [
+                    {
+                        "id": "rec_1",
+                        "user_id": "u1",
+                        "source": "native",
+                        "editable": True,
+                        "data": {
+                            "id": "data_1",
+                            "name": "Analyst",
+                            "system_prompt": "secret",
+                        },
+                    }
+                ],
+                "total": 1,
+            },
+        )
+
+    client = _client(handler)
+    result = client.list_agents_result("u1")
+    assert result.state == "ok"
+    assert result.complete is True
+    assert result.visible_count == 1
+    assert result.agents == [
+        {
+            "id": "rec_1",
+            "name": "Analyst",
+            "user_id": "u1",
+            "source": "native",
+            "editable": True,
+        }
+    ]
+    client.close()
+
+
+def test_list_result_marks_truncated_responses_partial() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"agents": [{"id": "rec_1", "data": {"name": "A"}}], "total": 12},
+        )
+
+    client = _client(handler)
+    result = client.list_agents_result("u1")
+    assert result.state == "partial"
+    assert result.complete is False
+    assert result.visible_count is None
+    assert len(result.agents) == 1
+    client.close()
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected"),
+    [(401, "forbidden"), (403, "forbidden"), (500, "unavailable"), (404, "invalid")],
+)
+def test_list_result_classifies_http_failures(
+    status_code: int,
+    expected: str,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status_code, text="nope")
+
+    client = _client(handler)
+    result = client.list_agents_result("u1")
+    assert result.state == expected
+    assert result.complete is False
+    assert result.agents == []
+    assert result.visible_count is None
+    client.close()
+
+
+def test_list_result_timeout_is_unavailable_not_empty() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    client = _client(handler)
+    result = client.list_agents_result("u1")
+    assert result.state == "unavailable"
+    assert result.agents == []
+    client.close()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"agents": "not-a-list"},
+        {"total": 0},
+        {"agents": ["string-instead-of-record"]},
+        {"agents": [{"data": {"name": "missing id"}}]},
+    ],
+)
+def test_list_result_rejects_unusable_payloads(payload: dict) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    client = _client(handler)
+    result = client.list_agents_result("u1")
+    assert result.state == "invalid"
+    assert result.complete is False
+    client.close()
+
+
+def test_list_result_empty_is_a_real_answer() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"agents": [], "total": 0})
+
+    client = _client(handler)
+    result = client.list_agents_result("u1")
+    assert result.state == "ok"
+    assert result.complete is True
+    assert result.visible_count == 0
     client.close()

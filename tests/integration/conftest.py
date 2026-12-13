@@ -141,6 +141,7 @@ def settings(
     return Settings(
         env="development",
         auth_mode="mock",
+        native_identity_mode="identity_dev_only",
         mock_jwt_secret="phase1-it-secret-32bytes-minimum!!!!",
         mock_token_issuer="agentscope-extensions-mock",
         mock_token_audience="agentscope-extensions",

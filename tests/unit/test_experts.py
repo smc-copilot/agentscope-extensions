@@ -233,7 +233,35 @@ def test_invalid_taxonomy_refs_return_400(
     assert response.json()["detail"]["error_code"] == "INVALID_CATEGORY"
 
 
-def test_orphan_agent_cleaned_when_persist_fails(
+def test_persist_failure_keeps_native_agent(
+    client: TestClient,
+    admin_token: str,
+    as_mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No compensating delete: a created Agent is recoverable via bind_existing."""
+    from agentscope_extensions.experts import store as store_mod
+
+    def boom(self, expert):  # noqa: ANN001
+        raise RuntimeError("simulated db failure")
+
+    monkeypatch.setattr(store_mod.ExpertStore, "create_expert", boom)
+    response = client.post(
+        "/api/v1/experts",
+        headers=_auth(admin_token),
+        json={"name": "Orphan", "mode": "create_agent"},
+    )
+    assert response.status_code == 500
+    assert as_mock.delete_calls == []
+    assert len(as_mock.agents) == 1
+
+    detail = response.json()["detail"]
+    assert detail["error_code"] == "PERSIST_FAILED"
+    assert detail["agent_id"] in as_mock.agents
+    assert detail["recovery"] == "bind_existing"
+
+
+def test_persist_failure_records_orphan_for_recovery(
     client: TestClient,
     admin_token: str,
     as_mock,
@@ -250,37 +278,23 @@ def test_orphan_agent_cleaned_when_persist_fails(
     response = client.post(
         "/api/v1/experts",
         headers=_auth(admin_token),
-        json={"name": "Orphan", "mode": "create_agent"},
-    )
-    assert response.status_code == 500
-    assert as_mock.delete_calls, "expected AgentScope delete_agent cleanup"
-    assert as_mock.agents == {}
-    monkeypatch.setattr(store_mod.ExpertStore, "create_expert", original)
-
-
-def test_orphan_recorded_when_cleanup_fails(
-    client: TestClient,
-    admin_token: str,
-    as_mock,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from agentscope_extensions.experts import store as store_mod
-
-    def boom(self, expert):  # noqa: ANN001
-        raise RuntimeError("simulated db failure")
-
-    as_mock.fail_delete = True
-    monkeypatch.setattr(store_mod.ExpertStore, "create_expert", boom)
-    response = client.post(
-        "/api/v1/experts",
-        headers=_auth(admin_token),
         json={"name": "OrphanKeep", "mode": "create_agent"},
     )
     assert response.status_code == 500
     detail = response.json()["detail"]
-    assert detail["error_code"] == "PERSIST_FAILED"
-    assert "agent_id" in detail
-    assert "orphan_record_id" in detail
+    assert detail["orphan_record_id"]
+    agent_id = detail["agent_id"]
+
+    # The recorded agent is still bindable once the database recovers.
+    monkeypatch.setattr(store_mod.ExpertStore, "create_expert", original)
+    recovered = client.post(
+        "/api/v1/experts",
+        headers=_auth(admin_token),
+        json={"name": "OrphanKeep", "mode": "bind_existing", "agent_id": agent_id},
+    )
+    assert recovered.status_code == 201, recovered.text
+    assert recovered.json()["agent_id"] == agent_id
+    assert as_mock.delete_calls == []
 
 
 def test_taxonomy_crud(client: TestClient, admin_token: str) -> None:

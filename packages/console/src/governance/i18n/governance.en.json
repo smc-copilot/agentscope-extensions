@@ -1,0 +1,250 @@
+{
+  "governance": {
+    "nav": "Expert governance",
+    "tabs": {
+      "all": "All",
+      "unmanaged": "Not managed",
+      "managed": "Managed",
+      "archived": "Archived"
+    },
+    "relation": {
+      "unmanaged": "Not managed",
+      "managed": "Managed",
+      "archived": "Archived",
+      "restricted": "Cannot be managed",
+      "not_visible": "Not visible to you",
+      "unverified": "Unverified",
+      "conflict": "Binding conflict"
+    },
+    "health": {
+      "healthy": "Visible",
+      "unhealthy": "Not visible to you",
+      "unknown": "Unverified"
+    },
+    "source": {
+      "ok": "complete",
+      "unmapped": "native identity not linked",
+      "forbidden": "native list refused",
+      "unavailable": "native service unreachable",
+      "invalid": "native response unusable",
+      "partial": "native list truncated"
+    },
+    "reason": {
+      "SHARED_READ_ONLY": "Shared with you read-only — native edit rights alone do not allow governing it.",
+      "OUT_OF_SCOPE_BINDING": "Already governed outside your scope.",
+      "BINDING_CONFLICT": "More than one active relation exists for this agent.",
+      "NATIVE_IDENTITY_UNMAPPED": "Your native identity is not linked, so native visibility cannot be checked.",
+      "NATIVE_FORBIDDEN": "The native service refused the agent list for your identity.",
+      "NATIVE_UNAVAILABLE": "The native service was unreachable.",
+      "NATIVE_INVALID": "The native service returned an unusable list.",
+      "NATIVE_PARTIAL": "The native list was truncated.",
+      "NATIVE_NOT_VISIBLE": "The agent is not in your current native list — this does not mean it was deleted."
+    },
+    "status": {
+      "draft": "Draft",
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "counts": {
+      "native": "Native agents visible to you",
+      "governance": "Governance records you can read",
+      "value": "{{count}}",
+      "unverified": "unverified",
+      "matched": "{{count}} matched",
+      "partial": "{{count}} returned, result incomplete"
+    },
+    "actions": {
+      "bindExisting": "Bind existing agent",
+      "createExpert": "Create expert",
+      "taxonomy": "Classification",
+      "bind": "Bind",
+      "detail": "Detail",
+      "debug": "Debug",
+      "archive": "Archive",
+      "refresh": "Refresh"
+    },
+    "filters": {
+      "search": "Search",
+      "searchPlaceholder": "Native or governance name",
+      "apply": "Apply",
+      "category": "Category",
+      "folder": "Folder",
+      "tag": "Tag",
+      "status": "Status",
+      "owner": "Owner",
+      "any": "Any",
+      "needReview": "Needs review",
+      "clear": "Clear filters"
+    },
+    "page": {
+      "previous": "Previous",
+      "next": "Next",
+      "current": "Page {{page}}"
+    },
+    "table": {
+      "name": "Name",
+      "relation": "Relation",
+      "owner": "Owner",
+      "classification": "Classification",
+      "actions": "Actions",
+      "nativeName": "Native: {{name}}",
+      "unnamed": "(unnamed)"
+    },
+    "empty": {
+      "title": "Nothing to show yet",
+      "body": "No native agent is visible to you and no governance record exists for your scope.",
+      "filteredTitle": "No match for these filters",
+      "filteredBody": "Unmanaged agents carry no enterprise fields, so any enterprise filter excludes them."
+    },
+    "bind": {
+      "title": "Bind an existing agent",
+      "description": "Takes a native agent you can already see under governance. The native agent is not modified.",
+      "agent": "Native agent",
+      "selectAgent": "Select an agent",
+      "loadingCandidates": "Loading candidates…",
+      "noCandidates": "No agent is eligible for binding right now.",
+      "nativeListFailed": "The native agent list could not be read. Retry, or ask an administrator to check your native identity link.",
+      "submit": "Bind",
+      "success": "Agent is now under governance."
+    },
+    "create": {
+      "title": "Create expert",
+      "description": "Creates a native agent, then binds it. Both steps share one submit.",
+      "enterpriseSection": "Enterprise fields",
+      "nativeSection": "Native agent definition",
+      "submit": "Create and bind",
+      "creating": "Creating agent…",
+      "binding": "Binding…",
+      "success": "Expert created and bound.",
+      "createFailedTitle": "The native agent was not created",
+      "unconfirmedTitle": "Creation result unconfirmed",
+      "unconfirmedBody": "We did not get a reliable answer, so nothing was resent. Refresh the list: if the agent was created it appears under Not managed and can be bound from there.",
+      "bindFailedTitle": "Agent created, not yet governed",
+      "bindFailedBody": "The native agent was created and kept. Retry the binding — it will not create a second agent.",
+      "retryBind": "Retry binding",
+      "refreshCandidates": "Refresh list",
+      "backToList": "Back to list"
+    },
+    "form": {
+      "name": "Governance name",
+      "description": "Description",
+      "owner": "Owner",
+      "category": "Category",
+      "folder": "Folder",
+      "status": "Status",
+      "tags": "Tags",
+      "noTags": "No tags defined yet.",
+      "none": "None"
+    },
+    "binding": {
+      "title": "Native binding",
+      "agentId": "Agent id",
+      "nativeName": "Native name",
+      "source": "Source",
+      "nativeOwner": "Native owner",
+      "editable": "Native edit right",
+      "editableYes": "Editable",
+      "editableNo": "Read-only",
+      "nativeUnavailable": "No native details are disclosable for this record right now."
+    },
+    "detail": {
+      "back": "Back",
+      "metadata": "Enterprise information",
+      "downstream": "Related modules",
+      "resources": "Runtime resources",
+      "authorizations": "Authorizations",
+      "subscriptions": "Subscriptions",
+      "editNative": "Edit native definition",
+      "nativeEditDenied": "You do not have native edit rights for this agent.",
+      "updatedAt": "Updated {{value}}",
+      "saved": "Enterprise information saved.",
+      "archived": "Governance relation archived.",
+      "notFound": "This expert is not available to you."
+    },
+    "archive": {
+      "title": "Archive this governance relation?",
+      "description": "Archives the enterprise relation and runs the existing authorization cleanup. The native agent is kept and is not deleted.",
+      "confirm": "Archive"
+    },
+    "taxonomy": {
+      "title": "Classification",
+      "back": "Back to governance",
+      "category": "Categories",
+      "folder": "Folders",
+      "tag": "Tags",
+      "name": "Name",
+      "newName": "New name",
+      "empty": "Nothing defined yet.",
+      "saved": "Classification updated."
+    },
+    "context": {
+      "preselected": "Context preselected: {{name}}"
+    },
+    "authz": {
+      "subject": "Subject",
+      "permission": "Permission",
+      "status": "Status",
+      "revoke": "Revoke",
+      "empty": "No authorization entry for this expert."
+    },
+    "subscriptions": {
+      "employee": "Employee",
+      "reason": "Reason",
+      "status": "Status",
+      "approve": "Approve",
+      "reject": "Reject",
+      "empty": "No subscription request for this expert."
+    },
+    "resources": {
+      "plan": "Resource plan",
+      "assemblies": "Session assemblies",
+      "activeRevision": "Active revision {{value}}",
+      "draftRevision": "Draft revision {{value}}",
+      "kind": "Kind",
+      "ref": "Reference",
+      "required": "Required",
+      "session": "Session",
+      "state": "State",
+      "revision": "Revision",
+      "noItems": "The plan has no items.",
+      "noAssemblies": "No session assembly recorded.",
+      "unavailable": "The resource module did not return a plan for this expert."
+    },
+    "forbidden": {
+      "title": "Expert governance is not available for this identity",
+      "generic": "The server did not grant access to expert governance.",
+      "unauthenticated": "No verified management session. Enter through the trusted management entry point.",
+      "missingRole": "Your account does not carry an expert management role.",
+      "wrongActorContext": "This session is not on the management chain. The runtime employee chain cannot manage experts."
+    },
+    "errors": {
+      "nameRequired": "A governance name is required.",
+      "nameTooLong": "The governance name is too long.",
+      "folderCategoryMismatch": "This folder belongs to a different category.",
+      "agentRequired": "Select an agent to bind.",
+      "duplicateName": "That name already exists.",
+      "nativeNameRequired": "The native agent needs a name.",
+      "agentNotVisible": "That agent is no longer visible to you.",
+      "sharedReadOnly": "Shared read-only agents cannot be taken under governance.",
+      "bindingConflict": "This agent is already bound, or has conflicting relations.",
+      "archivedHistory": "This agent has archived governance history and cannot be bound as new.",
+      "nativeUnverified": "Native visibility could not be verified. Retry once the native list is complete.",
+      "nativeIdentityUnmapped": "Your native identity is not linked, so binding is not allowed.",
+      "invalidTaxonomy": "One of the selected classification entries no longer exists.",
+      "persistFailed": "The governance record could not be saved. The native agent was kept — bind it from the list.",
+      "nativeUnavailable": "The native service is unreachable right now.",
+      "nativeForbidden": "The native service refused this request.",
+      "nativeCreateFailed": "The native service refused to create the agent.",
+      "schemaUnavailable": "The native agent schema could not be loaded. Retry — there is no simplified form to fall back on.",
+      "forbidden": "The server refused this operation.",
+      "bindFailed": "Binding failed.",
+      "saveFailed": "Saving failed.",
+      "archiveFailed": "Archiving failed.",
+      "overviewFailed": "The governance overview could not be loaded.",
+      "downstreamFailed": "This module could not be loaded for the selected expert.",
+      "taxonomyInUse": "Still referenced by {{count}} expert(s), so it was not deleted.",
+      "taxonomyConflict": "The entry is still in use and was not deleted.",
+      "taxonomyFailed": "The classification change failed."
+    }
+  }
+}

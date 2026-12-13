@@ -35,4 +35,14 @@ deploy/production/
 .data/
 packages/console/node_modules/
 packages/console/dist/
+packages/console/dist-governance/
+packages/console/.work/
+packages/console/legacy/node_modules/
+packages/console/legacy/dist/
+
+# E2E harness (Playwright install + per-run artifacts)
+tests/e2e/node_modules/
+tests/e2e/.artifacts/
+tests/e2e/playwright-report/
+tests/e2e/test-results/
 

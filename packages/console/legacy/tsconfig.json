@@ -1,0 +1,25 @@
+{
+  "//": "Editor-only. The governance module is type-checked inside the composed native host by `governance:build`; this config mirrors the host's compiler options so `@/*` resolves while editing against a local native checkout.",
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["../../../agentscope/examples/web_ui/frontend/src/*"]
+    }
+  },
+  "include": ["src/governance"]
+}

@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS experts (
     folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    deleted_at TEXT
+    deleted_at TEXT,
+    native_owner_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS expert_tags (
@@ -54,8 +55,32 @@ CREATE TABLE IF NOT EXISTS orphan_agents (
     created_at TEXT NOT NULL
 );
 
+-- Quarantine for pre-v8 databases that already hold several active bindings
+-- for one agent_id. Populated by the migration; writes for those agents are
+-- blocked until an operator resolves them.
+CREATE TABLE IF NOT EXISTS expert_binding_conflicts (
+    agent_id TEXT PRIMARY KEY,
+    expert_ids_json TEXT NOT NULL,
+    detected_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS expert_audit (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    expert_id TEXT,
+    agent_id TEXT,
+    result TEXT NOT NULL,
+    detail_json TEXT,
+    created_at TEXT NOT NULL
+);
+
+-- uq_experts_active_agent is created by db.migrate(), not here: an upgraded
+-- database may still contain duplicates and must not fail at connect time.
 CREATE INDEX IF NOT EXISTS idx_experts_name ON experts(name);
 CREATE INDEX IF NOT EXISTS idx_experts_owner ON experts(owner_id);
 CREATE INDEX IF NOT EXISTS idx_experts_status ON experts(status);
 CREATE INDEX IF NOT EXISTS idx_experts_deleted ON experts(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_orphan_agents_agent ON orphan_agents(agent_id);
+CREATE INDEX IF NOT EXISTS idx_expert_audit_agent ON expert_audit(agent_id);
+CREATE INDEX IF NOT EXISTS idx_expert_audit_expert ON expert_audit(expert_id);

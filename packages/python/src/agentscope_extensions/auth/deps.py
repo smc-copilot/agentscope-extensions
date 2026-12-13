@@ -87,6 +87,10 @@ async def get_principal(
         str | None,
         Header(alias="X-AS-Actor-Context"),
     ] = None,
+    x_as_native_user_id: Annotated[
+        str | None,
+        Header(alias="X-AS-Native-User-Id"),
+    ] = None,
 ) -> Principal:
     """Resolve principal from AgentScope-forwarded identity or mock Bearer.
 
@@ -122,6 +126,8 @@ async def get_principal(
                 "source": "agentscope_forwarded",
                 "roles": x_as_user_roles,
                 "dept_id": x_as_user_dept,
+                # Only meaningful because the proof above was verified.
+                "native_user_id": x_as_native_user_id,
             },
         )
         principal.actor_context = _resolve_actor_context(
@@ -175,6 +181,27 @@ async def require_manager(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="platform_admin or expert_developer role required",
+        )
+    return principal
+
+
+async def require_governance_manager(
+    principal: Annotated[Principal, Depends(get_principal)],
+) -> Principal:
+    """Expert governance writes and reads: management role **and** admin chain.
+
+    An employee-chain request carrying a management role is still rejected —
+    the two PRD-02 identity chains never substitute for one another.
+    """
+    if not principal.can_manage_experts():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="platform_admin or expert_developer role required",
+        )
+    if not principal.is_admin_actor():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="admin actor context required (Console management chain)",
         )
     return principal
 

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from agentscope_extensions.auth.deps import require_manager
+from agentscope_extensions.auth.deps import require_governance_manager
 from agentscope_extensions.auth.principal import Principal
 from agentscope_extensions.experts.models import (
     CreateExpertRequest,
@@ -32,7 +32,7 @@ def _map_error(exc: ExpertServiceError) -> HTTPException:
 
 @router.get("", response_model=list[ExpertView])
 def list_experts(
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
     q: Annotated[str | None, Query()] = None,
     category_id: Annotated[str | None, Query()] = None,
@@ -52,22 +52,37 @@ def list_experts(
     )
 
 
-@router.post("", response_model=ExpertView, status_code=201)
+@router.post(
+    "",
+    response_model=ExpertView,
+    status_code=201,
+    responses={
+        200: {
+            "model": ExpertView,
+            "description": "Existing binding returned for an identical replay",
+        },
+    },
+)
 def create_expert(
     body: CreateExpertRequest,
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
+    response: Response,
 ) -> ExpertView:
+    """First bind returns 201; replaying the same intent returns 200."""
     try:
-        return service.create_expert(principal, body)
+        view, created = service.create_expert(principal, body)
     except ExpertServiceError as exc:
         raise _map_error(exc) from exc
+    if not created:
+        response.status_code = 200
+    return view
 
 
 @router.get("/{expert_id}", response_model=ExpertView)
 def get_expert(
     expert_id: str,
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
     include_archived: Annotated[bool, Query()] = False,
 ) -> ExpertView:
@@ -85,7 +100,7 @@ def get_expert(
 def update_expert(
     expert_id: str,
     body: UpdateExpertRequest,
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> ExpertView:
     try:
@@ -97,7 +112,7 @@ def update_expert(
 @router.delete("/{expert_id}", response_model=ExpertView)
 def delete_expert(
     expert_id: str,
-    principal: Annotated[Principal, Depends(require_manager)],
+    principal: Annotated[Principal, Depends(require_governance_manager)],
     service: Annotated[ExpertService, Depends(get_service)],
 ) -> ExpertView:
     """Soft-delete: archive expert and set deleted_at (no hard DELETE)."""

@@ -155,6 +155,7 @@ def test_01_missing_model_config_errors(
 ) -> None:
     bare = Settings(
         auth_mode="mock",
+        native_identity_mode=settings.native_identity_mode,
         mock_token_issuer=settings.mock_token_issuer,
         mock_token_audience=settings.mock_token_audience,
         mock_jwt_secret=settings.mock_jwt_secret,

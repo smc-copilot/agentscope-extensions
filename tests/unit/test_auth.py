@@ -128,6 +128,100 @@ def test_forwarded_identity_from_agentscope(tmp_path: Path) -> None:
         assert employee.status_code == 403
 
 
+def test_identity_defaults_are_production_shaped() -> None:
+    defaults = Settings(_env_file=None)
+    assert defaults.auth_mode == "forwarded"
+    assert defaults.native_identity_mode == "forwarded_header"
+
+
+def test_production_rejects_dev_only_native_identity() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Settings(
+            env="production",
+            auth_mode="forwarded",
+            identity_forward_secret="a-real-secret",
+            native_identity_mode="identity_dev_only",
+        )
+
+
+def test_native_user_header_ignored_without_validated_proof() -> None:
+    from agentscope_extensions.auth.native_identity import (
+        NativeIdentityState,
+        resolve_admin_native_user,
+    )
+    from agentscope_extensions.auth.principal import Principal, Role
+
+    settings = Settings(
+        auth_mode="mock",
+        native_identity_mode="forwarded_header",
+        mock_jwt_secret="native-identity-secret-32bytes!!!",
+    )
+    principal = Principal(subject="user-admin", roles=[Role.PLATFORM_ADMIN])
+    native_user, state = resolve_admin_native_user(
+        principal,
+        {"X-AS-Native-User-Id": "attacker-native"},
+        settings,
+    )
+    assert native_user is None
+    assert state is NativeIdentityState.UNMAPPED
+
+
+def test_native_user_header_trusted_after_forwarded_proof() -> None:
+    from agentscope_extensions.auth.native_identity import (
+        NativeIdentityState,
+        resolve_admin_native_user,
+    )
+    from agentscope_extensions.auth.principal import Principal, Role
+
+    settings = Settings(
+        auth_mode="forwarded",
+        identity_forward_secret="forward-secret-for-tests",
+    )
+    principal = Principal(
+        subject="as-user-1",
+        roles=[Role.PLATFORM_ADMIN],
+        raw_claims={"source": "agentscope_forwarded"},
+    )
+    native_user, state = resolve_admin_native_user(
+        principal,
+        {"x-as-native-user-id": "native-7"},
+        settings,
+    )
+    assert native_user == "native-7"
+    assert state is NativeIdentityState.MAPPED
+
+
+def test_dev_only_mapping_requires_development_and_mock() -> None:
+    from agentscope_extensions.auth.native_identity import (
+        NativeIdentityState,
+        resolve_admin_native_user,
+    )
+    from agentscope_extensions.auth.principal import Principal, Role
+
+    principal = Principal(subject="user-admin", roles=[Role.PLATFORM_ADMIN])
+    dev = Settings(
+        auth_mode="mock",
+        native_identity_mode="identity_dev_only",
+        mock_jwt_secret="native-identity-secret-32bytes!!!",
+    )
+    assert resolve_admin_native_user(principal, None, dev) == (
+        "user-admin",
+        NativeIdentityState.MAPPED,
+    )
+
+    forwarded = Settings(
+        auth_mode="forwarded",
+        native_identity_mode="identity_dev_only",
+        identity_forward_secret="forward-secret-for-tests",
+    )
+    assert resolve_admin_native_user(principal, None, forwarded) == (
+        None,
+        NativeIdentityState.UNMAPPED,
+    )
+
+
 def test_identity_contract_documents_boundary(client: TestClient) -> None:
     response = client.get("/api/v1/auth/identity-contract")
     assert response.status_code == 200

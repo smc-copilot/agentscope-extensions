@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AgentScope Extensions Expert API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Phase 1 enterprise Expert management API (platform_admin / expert_developer).
     Not Octop employee invocation.
@@ -9,12 +9,16 @@ info:
     Identity boundary:
     - Casdoor login / JWT authenticity belong to AgentScope native identity.
     - This Extension consumes a trusted principal and authorizes Expert ops.
+    - `auth_mode=forwarded` (default): AgentScope (or gateway) forwards
+      subject/roles with `X-AS-Identity-Proof` (shared secret), and may forward
+      `X-AS-Native-User-Id`. Client `X-User-ID` is never authentication.
     - `auth_mode=mock`: Bearer HS256 for local/tests only.
-    - `auth_mode=forwarded`: AgentScope (or gateway) forwards subject/roles
-      with `X-AS-Identity-Proof` (shared secret). Client `X-User-ID` is never auth.
+    - Management routes additionally require the admin chain
+      (`X-AS-Actor-Context: admin`); a runtime employee request is refused.
 
-    Idempotency: create retries are **not** idempotent. On failure, operators
-    should check the expert list and `orphan_agents` before retrying.
+    Idempotency: `bind_existing` replays of the same governance intent return
+    the existing relation with `200`. The `create_agent` path is not
+    idempotent, and never deletes an already created native Agent.
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -89,6 +93,84 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/expert-governance/overview:
+    get:
+      summary: First-screen governance overview (native agents + relations)
+      description: |
+        Aligns the agents visible to the **current viewer** with the governance
+        relations they may read. `native.state` / `governance.state` describe
+        each source independently: a refusal, an outage and an empty list are
+        never collapsed. `total` is null whenever either source is incomplete.
+      security:
+        - bearerAuth: []
+        - agentscopeForwarded: []
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+          description: Matches the native display name or the governance name
+        - in: query
+          name: category_id
+          schema:
+            type: string
+        - in: query
+          name: folder_id
+          schema:
+            type: string
+        - in: query
+          name: tag_id
+          schema:
+            type: string
+        - in: query
+          name: owner_id
+          schema:
+            type: string
+        - in: query
+          name: status
+          schema:
+            $ref: "#/components/schemas/ExpertStatus"
+        - in: query
+          name: relation
+          schema:
+            $ref: "#/components/schemas/RelationState"
+        - in: query
+          name: include_archived
+          schema:
+            type: boolean
+            default: false
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: page_size
+          schema:
+            type: integer
+            minimum: 1
+            default: 20
+          description: Clamped server-side to 100
+      responses:
+        "200":
+          description: Overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GovernanceOverview"
+        "401":
+          description: Missing/invalid identity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Missing management role or non-admin actor context
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/experts:
     get:
       summary: List experts (excludes archived by default; no health probe)
@@ -139,8 +221,13 @@ paths:
     post:
       summary: Create expert (new agent or bind existing)
       description: |
-        Not idempotent. On persist failure after Agent create, Extension attempts
-        orphan cleanup; if cleanup fails, an `orphan_agents` row is recorded.
+        `bind_existing` re-checks visibility for the caller's own native user.
+        The first bind returns `201`; replaying the identical governance intent
+        returns `200` with the existing relation.
+
+        The `create_agent` path never deletes the native Agent when the
+        governance row fails to persist: the response carries
+        `recovery: bind_existing` plus the `agent_id` to recover with.
       security:
         - bearerAuth: []
         - agentscopeForwarded: []
@@ -163,6 +250,12 @@ paths:
                   mode: bind_existing
                   agent_id: rec_abcdef
       responses:
+        "200":
+          description: Existing binding returned for an identical replay
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpertView"
         "201":
           description: Created
           content:
@@ -171,6 +264,28 @@ paths:
                 $ref: "#/components/schemas/ExpertView"
         "400":
           description: Validation / invisible agent / invalid taxonomy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: |
+            Missing management role, non-admin actor context, or a shared
+            read-only agent (`SHARED_AGENT_NOT_BINDABLE`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: |
+            `BINDING_CONFLICT`, `ARCHIVED_HISTORY`, `NATIVE_UNVERIFIED` or
+            `NATIVE_IDENTITY_UNMAPPED`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: "`PERSIST_FAILED` — native Agent kept, recover by binding it"
           content:
             application/json:
               schema:
@@ -216,7 +331,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
     patch:
-      summary: Update expert metadata
+      summary: Update enterprise metadata (never rebinds the native Agent)
+      description: |
+        Enterprise fields only — unknown properties are rejected, so the
+        binding and the owner cannot be changed here.
       security:
         - bearerAuth: []
         - agentscopeForwarded: []
@@ -240,7 +358,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: Not found
+          description: Not found, archived, or outside the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: "`ARCHIVED_NOT_REACTIVATABLE`"
           content:
             application/json:
               schema:
@@ -273,6 +397,12 @@ paths:
       responses:
         "200":
           description: Categories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Category"
     post:
       summary: Create category
       security:
@@ -287,6 +417,10 @@ paths:
       responses:
         "201":
           description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
         "409":
           description: Name conflict
           content:
@@ -325,6 +459,12 @@ paths:
       responses:
         "200":
           description: Folders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Folder"
     post:
       summary: Create folder (unique name per category_id)
       security:
@@ -339,6 +479,10 @@ paths:
       responses:
         "201":
           description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Folder"
         "400":
           description: Unknown category_id
           content:
@@ -383,6 +527,12 @@ paths:
       responses:
         "200":
           description: Tags
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Tag"
     post:
       summary: Create tag
       security:
@@ -397,6 +547,10 @@ paths:
       responses:
         "201":
           description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tag"
         "409":
           description: Name conflict
           content:
@@ -472,6 +626,210 @@ components:
     BindingHealth:
       type: string
       enum: [HEALTHY, UNHEALTHY, UNKNOWN]
+      description: |
+        Visibility of the binding **for the current viewer**, never for the
+        enterprise owner. UNKNOWN keeps its cause in `reason_code`.
+    RelationState:
+      type: string
+      enum:
+        - unmanaged
+        - managed
+        - archived
+        - restricted
+        - not_visible
+        - unverified
+        - conflict
+    SourceState:
+      type: string
+      enum: [ok, unmapped, forbidden, unavailable, invalid, partial]
+    SourceStatus:
+      type: object
+      required: [state, complete]
+      properties:
+        state:
+          $ref: "#/components/schemas/SourceState"
+        complete:
+          type: boolean
+        visible_count:
+          type: integer
+          nullable: true
+          description: Null whenever the source is incomplete
+    NativeSummary:
+      type: object
+      required: [agent_id]
+      description: |
+        Disclosable projection of one native list record. Never carries
+        prompts, tool parameters, sessions, profiles or credentials.
+      properties:
+        agent_id:
+          type: string
+          description: Native `agents[].id` (top-level record id, not `data.id`)
+        name:
+          type: string
+          nullable: true
+          description: Native display name from `data.name`
+        source:
+          type: string
+          nullable: true
+        user_id:
+          type: string
+          nullable: true
+        editable:
+          type: boolean
+          nullable: true
+          description: Native edit right only; never sufficient to bind
+    ExpertSummary:
+      type: object
+      required: [expert_id, name, owner_id, status, updated_at]
+      properties:
+        expert_id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        owner_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/ExpertStatus"
+        category_id:
+          type: string
+          nullable: true
+        folder_id:
+          type: string
+          nullable: true
+        tag_ids:
+          type: array
+          items:
+            type: string
+        updated_at:
+          type: string
+          format: date-time
+    RowCapabilities:
+      type: object
+      properties:
+        can_bind:
+          type: boolean
+        can_edit_native:
+          type: boolean
+        can_edit_metadata:
+          type: boolean
+        can_debug:
+          type: boolean
+        can_archive:
+          type: boolean
+        can_view_authorizations:
+          type: boolean
+        can_view_subscriptions:
+          type: boolean
+        can_view_resources:
+          type: boolean
+    GlobalCapabilities:
+      type: object
+      properties:
+        can_create_expert:
+          type: boolean
+        can_bind_existing:
+          type: boolean
+        can_manage_taxonomy:
+          type: boolean
+    GovernanceItem:
+      type: object
+      required: [relation]
+      properties:
+        agent_id:
+          type: string
+          nullable: true
+        relation:
+          $ref: "#/components/schemas/RelationState"
+        binding_health:
+          allOf:
+            - $ref: "#/components/schemas/BindingHealth"
+          nullable: true
+        reason_code:
+          type: string
+          nullable: true
+          description: |
+            Examples: SHARED_READ_ONLY, OUT_OF_SCOPE_BINDING, BINDING_CONFLICT,
+            NATIVE_IDENTITY_UNMAPPED, NATIVE_FORBIDDEN, NATIVE_UNAVAILABLE,
+            NATIVE_INVALID, NATIVE_PARTIAL, NATIVE_NOT_VISIBLE
+        native:
+          allOf:
+            - $ref: "#/components/schemas/NativeSummary"
+          nullable: true
+        expert:
+          allOf:
+            - $ref: "#/components/schemas/ExpertSummary"
+          nullable: true
+        capabilities:
+          $ref: "#/components/schemas/RowCapabilities"
+    GovernanceOverview:
+      type: object
+      required: [native, governance, items, page, page_size]
+      properties:
+        native:
+          $ref: "#/components/schemas/SourceStatus"
+        governance:
+          $ref: "#/components/schemas/SourceStatus"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GovernanceItem"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+          nullable: true
+          description: Null when either source is incomplete — never a guess
+        capabilities:
+          $ref: "#/components/schemas/GlobalCapabilities"
+    Category:
+      type: object
+      required: [id, name, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Folder:
+      type: object
+      required: [id, name, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        category_id:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Tag:
+      type: object
+      required: [id, name, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
     ErrorResponse:
       type: object
       properties:
@@ -487,9 +845,18 @@ components:
                   description: |
                     Examples: INVALID_CATEGORY, TAXONOMY_IN_USE,
                     AGENTSCOPE_UNAVAILABLE, AGENTSCOPE_TIMEOUT,
-                    AGENTSCOPE_AUTH_FAILED, PERSIST_FAILED
+                    AGENTSCOPE_AUTH_FAILED, AGENTSCOPE_INVALID_RESPONSE,
+                    AGENT_NOT_VISIBLE, SHARED_AGENT_NOT_BINDABLE,
+                    NATIVE_IDENTITY_UNMAPPED, NATIVE_UNVERIFIED,
+                    BINDING_CONFLICT, ARCHIVED_HISTORY,
+                    ARCHIVED_NOT_REACTIVATABLE, PERSIST_FAILED
                 agent_id:
                   type: string
+                expert_id:
+                  type: string
+                recovery:
+                  type: string
+                  description: Recovery route after PERSIST_FAILED (bind_existing)
                 orphan_record_id:
                   type: string
                 reference_count:
@@ -627,6 +994,14 @@ components:
           type: boolean
           nullable: true
           description: Derived — true only when HEALTHY; null when UNKNOWN or unchecked
+        reason_code:
+          type: string
+          nullable: true
+          description: Why health is UNKNOWN / UNHEALTHY (see GovernanceItem)
+        native_owner_id:
+          type: string
+          nullable: true
+          description: Native owner captured at bind time; not the enterprise owner
         debug_url:
           type: string
           nullable: true

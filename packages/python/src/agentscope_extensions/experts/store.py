@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from typing import Any
 
-from agentscope_extensions.experts.db import ConnectionGuard
+from agentscope_extensions.experts.db import (
+    ACTIVE_BINDING_PREDICATE,
+    ConnectionGuard,
+)
 from agentscope_extensions.experts.models import (
     Category,
     Expert,
@@ -280,6 +285,7 @@ class ExpertStore:
             updated_at=_parse_dt(row["updated_at"]),  # type: ignore[arg-type]
             # sqlite3.Row.__contains__ checks values, not column names.
             deleted_at=_parse_dt(row["deleted_at"]),
+            native_owner_id=row["native_owner_id"],
         )
 
     def _set_tags(
@@ -303,8 +309,9 @@ class ExpertStore:
             conn.execute(
                 "INSERT INTO experts("
                 "expert_id, agent_id, name, description, owner_id, status, "
-                "category_id, folder_id, created_at, updated_at, deleted_at"
-                ") VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "category_id, folder_id, created_at, updated_at, deleted_at, "
+                "native_owner_id"
+                ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     expert.expert_id,
                     expert.agent_id,
@@ -317,6 +324,7 @@ class ExpertStore:
                     _dump_dt(expert.created_at),
                     _dump_dt(expert.updated_at),
                     _dump_dt(expert.deleted_at),
+                    expert.native_owner_id,
                 ),
             )
             self._set_tags(conn, expert.expert_id, expert.tag_ids)
@@ -355,10 +363,14 @@ class ExpertStore:
         folder_id: str | None = None,
         tag_id: str | None = None,
         status: ExpertStatus | None = None,
+        owner_id: str | None = None,
         include_archived: bool = False,
     ) -> list[Expert]:
         clauses: list[str] = []
         params: list[object] = []
+        if owner_id is not None:
+            clauses.append("owner_id = ?")
+            params.append(owner_id)
         if not include_archived:
             clauses.append("deleted_at IS NULL")
             clauses.append("status != ?")
@@ -392,8 +404,8 @@ class ExpertStore:
         with self._tx() as conn:
             conn.execute(
                 "UPDATE experts SET agent_id=?, name=?, description=?, owner_id=?, "
-                "status=?, category_id=?, folder_id=?, updated_at=?, deleted_at=? "
-                "WHERE expert_id=?",
+                "status=?, category_id=?, folder_id=?, updated_at=?, deleted_at=?, "
+                "native_owner_id=? WHERE expert_id=?",
                 (
                     expert.agent_id,
                     expert.name,
@@ -404,11 +416,84 @@ class ExpertStore:
                     expert.folder_id,
                     _dump_dt(expert.updated_at),
                     _dump_dt(expert.deleted_at),
+                    expert.native_owner_id,
                     expert.expert_id,
                 ),
             )
             self._set_tags(conn, expert.expert_id, expert.tag_ids)
         return expert
+
+    # --- bindings ---
+    def active_binding_for_agent(self, agent_id: str) -> Expert | None:
+        """The single non-archived governance relation for ``agent_id``, if any."""
+        with self._guard.lock:
+            conn = self._guard.conn
+            row = conn.execute(
+                "SELECT * FROM experts WHERE agent_id = ? "
+                f"AND {ACTIVE_BINDING_PREDICATE} "
+                "ORDER BY created_at ASC LIMIT 1",
+                (agent_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            return self._row_to_expert(conn, row)
+
+    def archived_bindings_for_agent(self, agent_id: str) -> list[Expert]:
+        with self._guard.lock:
+            conn = self._guard.conn
+            rows = conn.execute(
+                "SELECT * FROM experts WHERE agent_id = ? "
+                f"AND NOT ({ACTIVE_BINDING_PREDICATE}) "
+                "ORDER BY updated_at DESC",
+                (agent_id,),
+            ).fetchall()
+            return [self._row_to_expert(conn, r) for r in rows]
+
+    def active_binding_agent_ids(self) -> set[str]:
+        """Agent ids with an active relation, without disclosing whose it is."""
+        with self._guard.lock:
+            rows = self._guard.conn.execute(
+                "SELECT DISTINCT agent_id FROM experts "
+                f"WHERE {ACTIVE_BINDING_PREDICATE}"
+            ).fetchall()
+        return {r["agent_id"] for r in rows}
+
+    def conflicted_agent_ids(self) -> set[str]:
+        with self._guard.lock:
+            rows = self._guard.conn.execute(
+                "SELECT agent_id FROM expert_binding_conflicts",
+            ).fetchall()
+        return {r["agent_id"] for r in rows}
+
+    # --- audit ---
+    def record_audit(
+        self,
+        *,
+        actor_id: str,
+        action: str,
+        result: str,
+        expert_id: str | None = None,
+        agent_id: str | None = None,
+        detail: dict[str, Any] | None = None,
+    ) -> str:
+        audit_id = new_id("aud")
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO expert_audit("
+                "id, actor_id, action, expert_id, agent_id, result, "
+                "detail_json, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    audit_id,
+                    actor_id,
+                    action,
+                    expert_id,
+                    agent_id,
+                    result,
+                    json.dumps(detail or {}),
+                    _dump_dt(utc_now()),
+                ),
+            )
+        return audit_id
 
     def soft_delete_expert(self, expert_id: str) -> Expert | None:
         """Archive expert. Idempotent: already-archived returns the same row."""
