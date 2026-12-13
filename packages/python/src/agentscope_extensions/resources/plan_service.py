@@ -9,12 +9,15 @@ from agentscope_extensions.resources.credentials import (
 )
 from agentscope_extensions.resources.models import (
     DraftPlanBody,
+    PlanRevisionView,
     ResourceErrorCode,
     ResourceItemBody,
+    ResourceKind,
     ResourcePlanView,
     ValidatePlanResult,
     ValidationIssue,
     compute_plan_digest,
+    new_item_id,
 )
 from agentscope_extensions.resources.store import (
     PlanConflictError,
@@ -66,6 +69,7 @@ class PlanService:
             return self._store.upsert_draft(
                 expert_id,
                 base_revision=body.base_revision,
+                draft_revision=body.draft_revision,
                 items=body.items,
                 runtime_profile=body.runtime_profile,
                 owner_id=actor_id,
@@ -95,13 +99,23 @@ class PlanService:
                 issues=[],
                 plan_digest=None,
             )
-        items = view.items
+        items = view.draft_items if draft else view.active_items
+        if not items:
+            items = view.items
         issues = self._validate_items(items)
+        issues.extend(self._catalog_issues(expert_id, items))
         digest = compute_plan_digest(items)
+        valid = not any(i.severity == "error" for i in issues)
+        plan_id = plan_row["plan_id"] if plan_row else None
+        revision = int(plan_row["revision"]) if plan_row else None
+        if plan_id and digest:
+            self._store.save_validation(plan_id, digest, valid=valid)
         return ValidatePlanResult(
-            valid=not any(i.severity == "error" for i in issues),
+            valid=valid,
             issues=issues,
             plan_digest=digest,
+            plan_id=plan_id,
+            revision=revision,
         )
 
     def activate(
@@ -111,14 +125,21 @@ class PlanService:
         expected_digest: str,
         actor_id: str,
     ) -> ResourcePlanView:
-        result = self.validate(expert_id, draft=True)
-        if not result.valid:
+        draft = self._store.get_draft_plan(expert_id)
+        if draft is None:
             raise PlanServiceError(
-                "validation failed",
-                status_code=400,
-                error_code=ResourceErrorCode.VALIDATION_FAILED.value,
+                "no draft plan to activate",
+                status_code=404,
+                error_code=ResourceErrorCode.PLAN_NOT_FOUND.value,
             )
-        if result.plan_digest != expected_digest:
+        snapshot = self._store.get_validation(draft["plan_id"])
+        if snapshot is None or not snapshot["valid"]:
+            raise PlanServiceError(
+                "draft has no current validation snapshot",
+                status_code=409,
+                error_code=ResourceErrorCode.PLAN_CONFLICT.value,
+            )
+        if snapshot["plan_digest"] != expected_digest:
             raise PlanServiceError(
                 "digest mismatch",
                 status_code=409,
@@ -151,12 +172,150 @@ class PlanService:
         )
         return view
 
+    def list_revisions(self, expert_id: str) -> list[PlanRevisionView]:
+        if self._experts.get_expert(expert_id) is None:
+            raise PlanServiceError("expert not found", status_code=404)
+        return self._store.list_revisions(expert_id)
+
+    def draft_from_revision(
+        self,
+        expert_id: str,
+        revision: int,
+        *,
+        actor_id: str,
+    ) -> ResourcePlanView:
+        if self._experts.get_expert(expert_id) is None:
+            raise PlanServiceError("expert not found", status_code=404)
+        source = self._store.get_plan_by_revision(expert_id, revision)
+        if source is None:
+            raise PlanServiceError(
+                "revision not found",
+                status_code=404,
+                error_code=ResourceErrorCode.PLAN_NOT_FOUND.value,
+            )
+        current = self._store.get_resources_view(expert_id)
+        source_items = self._store.list_items(source["plan_id"])
+        id_map = {item.item_id: new_item_id() for item in source_items if item.item_id}
+        copied = [
+            item.model_copy(
+                update={
+                    "item_id": id_map.get(item.item_id) if item.item_id else None,
+                    "depends_on": [id_map.get(dep, dep) for dep in item.depends_on],
+                },
+            )
+            for item in source_items
+        ]
+        return self.save_draft(
+            expert_id,
+            DraftPlanBody(
+                base_revision=current.active_revision or 0,
+                draft_revision=current.draft_revision,
+                items=copied,
+                runtime_profile=self._store.get_runtime_profile(
+                    source.get("runtime_profile_id"),
+                ),
+            ),
+            actor_id=actor_id,
+        )
+
+    def catalog(self, expert_id: str) -> dict:
+        if self._experts.get_expert(expert_id) is None:
+            raise PlanServiceError("expert not found", status_code=404)
+        import os
+        from pathlib import Path
+
+        skills: list[dict[str, str]] = []
+        seen: set[str] = set()
+        roots = (
+            Path("deliverables/phase-03/samples/skills"),
+            Path(__file__).resolve().parents[5]
+            / "deliverables/phase-03/samples/skills",
+        )
+        for root in roots:
+            if not root.is_dir():
+                continue
+            for child in sorted(root.iterdir()):
+                if not (child / "SKILL.md").is_file() or child.name in seen:
+                    continue
+                seen.add(child.name)
+                skills.append(
+                    {
+                        "resource_ref": child.name,
+                        "version": "sample",
+                        "source": "local-sample",
+                        "available": "true",
+                    }
+                )
+        remote = _load_remote_catalog()
+        remote_error = ""
+        remote_body: dict = {}
+        if isinstance(remote, dict) and remote.get("_error"):
+            remote_error = str(remote["_error"])
+        elif isinstance(remote, dict):
+            remote_body = remote
+        for entry in _catalog_entries(remote_body.get("skills")):
+            if entry["resource_ref"] in seen:
+                continue
+            seen.add(entry["resource_ref"])
+            skills.append(entry)
+        assets = _catalog_entries(remote_body.get("readonly_assets"))
+        mcp_items = _catalog_entries(remote_body.get("mcp"))
+        knowledge_items = _catalog_entries(remote_body.get("knowledge"))
+        runtime_items = _catalog_entries(remote_body.get("runtime"))
+        weknora = bool(os.environ.get("ASEXT_WEKNORA_BASE_URL"))
+        if remote_error:
+            mcp_reason = f"resource catalog URL failed: {remote_error}"
+            knowledge_reason = mcp_reason
+            runtime_reason = mcp_reason
+        else:
+            mcp_reason = "" if mcp_items else "MCP catalog is not configured"
+            if knowledge_items and weknora:
+                knowledge_reason = ""
+            elif not weknora:
+                knowledge_reason = "WeKnora is not configured"
+            else:
+                knowledge_reason = "WeKnora collection catalog is not configured"
+            runtime_reason = (
+                "" if runtime_items else "runtime image catalog is not configured"
+            )
+        return {
+            "expert_id": expert_id,
+            "skills": skills,
+            "readonly_assets": assets,
+            "mcp": {
+                "available": bool(mcp_items) and not remote_error,
+                "reason": mcp_reason,
+                "items": [] if remote_error else mcp_items,
+            },
+            "knowledge": {
+                "available": bool(knowledge_items) and weknora and not remote_error,
+                "reason": knowledge_reason,
+                "items": [] if remote_error or not weknora else knowledge_items,
+            },
+            "runtime": {
+                "available": bool(runtime_items) and not remote_error,
+                "reason": runtime_reason,
+                "items": [] if remote_error else runtime_items,
+            },
+        }
+
     def _validate_items(self, items: list[ResourceItemBody]) -> list[ValidationIssue]:
         issues: list[ValidationIssue] = []
         by_id: dict[str, ResourceItemBody] = {}
+        seen: set[tuple[str, str]] = set()
         for item in items:
             iid = item.item_id or item.resource_ref
             by_id[iid] = item
+            key = (item.kind.value, item.resource_ref)
+            if key in seen:
+                issues.append(
+                    ValidationIssue(
+                        item_id=item.item_id,
+                        code=ResourceErrorCode.VALIDATION_FAILED,
+                        message=f"duplicate {item.kind.value} ref {item.resource_ref}",
+                    )
+                )
+            seen.add(key)
             if item.digest:
                 blob = self._store.get_asset_by_digest(item.digest)
                 if blob is None and item.kind.value in ("SKILL", "READONLY_ASSET"):
@@ -187,17 +346,79 @@ class PlanService:
                 ),
             )
 
-        missing_required: list[str] = []
+        known = set(by_id)
         for item in items:
-            if not item.required:
+            iid = item.item_id or item.resource_ref
+            if item.required and not item.resource_ref:
+                issues.append(
+                    ValidationIssue(
+                        item_id=item.item_id,
+                        code=ResourceErrorCode.VALIDATION_FAILED,
+                        message="required item missing resource_ref",
+                    ),
+                )
+            for dep in item.depends_on:
+                if dep not in known:
+                    issues.append(
+                        ValidationIssue(
+                            item_id=iid,
+                            code=ResourceErrorCode.VALIDATION_FAILED,
+                            message=f"missing dependency {dep}",
+                        ),
+                    )
+        return issues
+
+    def _catalog_issues(
+        self,
+        expert_id: str,
+        items: list[ResourceItemBody],
+    ) -> list[ValidationIssue]:
+        catalog = self.catalog(expert_id)
+        allowed = {
+            ResourceKind.SKILL: {
+                entry["resource_ref"] for entry in catalog.get("skills", [])
+            },
+            ResourceKind.READONLY_ASSET: {
+                entry["resource_ref"] for entry in catalog.get("readonly_assets", [])
+            },
+            ResourceKind.MCP: {
+                entry["resource_ref"]
+                for entry in catalog.get("mcp", {}).get("items", [])
+            },
+            ResourceKind.KNOWLEDGE: {
+                entry["resource_ref"]
+                for entry in catalog.get("knowledge", {}).get("items", [])
+            },
+            ResourceKind.RUNTIME: {
+                entry["resource_ref"]
+                for entry in catalog.get("runtime", {}).get("items", [])
+            },
+        }
+        issues: list[ValidationIssue] = []
+        for item in items:
+            refs = allowed.get(item.kind, set())
+            if item.resource_ref in refs:
                 continue
-            if not item.resource_ref:
-                missing_required.append(item.item_id or "?")
-        if missing_required:
+            asset_backed = item.kind in (
+                ResourceKind.SKILL,
+                ResourceKind.READONLY_ASSET,
+            )
+            if (
+                asset_backed
+                and item.digest
+                and self._store.get_asset_by_digest(
+                    item.digest,
+                )
+            ):
+                continue
             issues.append(
                 ValidationIssue(
-                    code=ResourceErrorCode.VALIDATION_FAILED,
-                    message="required items missing resource_ref",
+                    item_id=item.item_id or item.resource_ref,
+                    code=ResourceErrorCode.RESOURCE_UNRESOLVED,
+                    message=(
+                        f"{item.kind.value} ref {item.resource_ref} "
+                        "is not in the resource catalog"
+                    ),
                 ),
             )
         return issues
@@ -244,3 +465,53 @@ class PlanService:
             if found:
                 return found
         return None
+
+
+def _load_remote_catalog() -> dict | None:
+    import json
+    import os
+    import urllib.error
+    import urllib.request
+
+    url = os.environ.get("ASEXT_RESOURCE_CATALOG_URL", "").strip()
+    if not url:
+        return None
+    try:
+        with urllib.request.urlopen(url, timeout=3) as response:
+            payload = json.loads(response.read().decode())
+    except (OSError, urllib.error.URLError, json.JSONDecodeError, TimeoutError) as exc:
+        return {"_error": str(exc)}
+    if not isinstance(payload, dict):
+        return {"_error": "catalog payload is not an object"}
+    return payload
+
+
+def _catalog_entries(section: object) -> list[dict[str, str]]:
+    if not isinstance(section, list):
+        return []
+    entries: list[dict[str, str]] = []
+    for item in section:
+        if isinstance(item, str) and item.strip():
+            entries.append(
+                {
+                    "resource_ref": item.strip(),
+                    "version": "",
+                    "source": "catalog-url",
+                    "available": "true",
+                },
+            )
+            continue
+        if not isinstance(item, dict):
+            continue
+        ref = str(item.get("resource_ref", "")).strip()
+        if not ref:
+            continue
+        entries.append(
+            {
+                "resource_ref": ref,
+                "version": str(item.get("version", "")),
+                "source": str(item.get("source", "catalog-url")),
+                "available": "true",
+            },
+        )
+    return entries

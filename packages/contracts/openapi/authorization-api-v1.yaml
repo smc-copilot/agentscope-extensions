@@ -218,6 +218,33 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Resource plan view }
+  /api/v1/experts/{expert_id}/resources/catalog:
+    get:
+      summary: Selectable resource catalog
+      tags: [resources]
+      responses:
+        "200": { description: Catalog by kind }
+  /api/v1/experts/{expert_id}/resources/revisions:
+    get:
+      summary: List resource plan revisions
+      tags: [resources]
+      responses:
+        "200": { description: Historical revisions }
+  /api/v1/experts/{expert_id}/resources/revisions/{revision}/draft:
+    post:
+      summary: Copy a historical revision into a new draft
+      tags: [resources]
+      parameters:
+        - name: expert_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: revision
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200": { description: Draft created from the selected revision }
   /api/v1/experts/{expert_id}/resources/draft:
     put:
       summary: Save resource plan draft
@@ -279,6 +306,12 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Assembly detail }
+  /api/v1/assemblies/{assembly_id}/retry:
+    post:
+      summary: Retry resource preparation for the locked revision
+      tags: [resources]
+      responses:
+        "200": { description: Assembly after retry }
   /internal/mcp/{assembly_id}/tools/{tool_name}:
     post:
       summary: Proxy MCP tool invoke for a session assembly

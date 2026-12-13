@@ -31,7 +31,12 @@ from agentscope_extensions.experts.governance import GovernanceService
 from agentscope_extensions.experts.service import ExpertService
 from agentscope_extensions.experts.store import ExpertStore
 from agentscope_extensions.resources.assembly_service import AssemblyService
+from agentscope_extensions.resources.delegation import (
+    ConfiguredDelegationProvider,
+    NoopDelegationProvider,
+)
 from agentscope_extensions.resources.hooks import make_assembly_hook
+from agentscope_extensions.resources.knowledge import ConfiguredKnowledgeProvider
 from agentscope_extensions.resources.mcp_proxy import router as mcp_proxy_router
 from agentscope_extensions.resources.plan_service import PlanService
 from agentscope_extensions.resources.store import ResourceStore
@@ -116,6 +121,8 @@ def create_app(
     invocation_store = InvocationStore(guard)
     resource_store = ResourceStore(guard)
     plan_service = PlanService(resource_store, store)
+    weknora = (settings.weknora_base_url or "").strip()
+    delegation_url = (settings.delegation_base_url or "").strip()
     assembly_service = AssemblyService(
         resource_store,
         session_binding_service,
@@ -123,6 +130,12 @@ def create_app(
         authz_store,
         extension_base_url=settings.extension_base_url,
         settings=settings,
+        knowledge=ConfiguredKnowledgeProvider(weknora) if weknora else None,
+        delegation=(
+            ConfiguredDelegationProvider(delegation_url)
+            if delegation_url
+            else NoopDelegationProvider()
+        ),
     )
     assembly_hook = make_assembly_hook(assembly_service)
     invocation_service = InvocationService(

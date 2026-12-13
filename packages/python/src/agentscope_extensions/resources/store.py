@@ -13,12 +13,14 @@ from agentscope_extensions.experts.models import new_id, utc_now
 from agentscope_extensions.resources.models import (
     AssemblyItemResultView,
     AssemblyState,
+    PlanRevisionView,
     PlanStatus,
     ResourceItemBody,
     ResourceKind,
     ResourcePlanView,
     RuntimeProfileBody,
     SessionAssemblyView,
+    ValidationSnapshot,
     compute_plan_digest,
     new_item_id,
     new_plan_id,
@@ -32,6 +34,15 @@ def _now() -> str:
 class ResourceStore:
     def __init__(self, guard: ConnectionGuard) -> None:
         self._guard = guard
+        with self._guard.lock:
+            self._guard.conn.execute(
+                "CREATE TABLE IF NOT EXISTS plan_validation ("
+                "plan_id TEXT PRIMARY KEY, "
+                "plan_digest TEXT NOT NULL, "
+                "valid INTEGER NOT NULL, "
+                "created_at TEXT NOT NULL)"
+            )
+            self._guard.conn.commit()
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
@@ -130,11 +141,20 @@ class ResourceStore:
         active = self.get_active_plan(expert_id)
         draft = self.get_draft_plan(expert_id)
         source = draft or active
-        items: list[ResourceItemBody] = []
+        active_items = self.list_items(active["plan_id"]) if active else []
+        draft_items = self.list_items(draft["plan_id"]) if draft else []
+        items = draft_items if draft else active_items
         runtime: RuntimeProfileBody | None = None
+        validation: ValidationSnapshot | None = None
         if source:
-            items = self.list_items(source["plan_id"])
             runtime = self.get_runtime_profile(source.get("runtime_profile_id"))
+        if draft:
+            snapshot = self.get_validation(draft["plan_id"])
+            if snapshot is not None:
+                validation = ValidationSnapshot(
+                    plan_digest=snapshot["plan_digest"],
+                    valid=bool(snapshot["valid"]),
+                )
         return ResourcePlanView(
             expert_id=expert_id,
             active_revision=int(active["revision"]) if active else None,
@@ -143,8 +163,28 @@ class ResourceStore:
             draft_plan_id=draft["plan_id"] if draft else None,
             plan_digest=source.get("plan_digest") if source else None,
             items=items,
+            active_items=active_items,
+            draft_items=draft_items,
+            validation=validation,
             runtime_profile=runtime,
         )
+
+    def list_revisions(self, expert_id: str) -> list[PlanRevisionView]:
+        with self._guard.lock:
+            rows = self._guard.conn.execute(
+                "SELECT plan_id, revision, status, plan_digest FROM resource_plan "
+                "WHERE expert_id = ? ORDER BY revision DESC",
+                (expert_id,),
+            ).fetchall()
+        return [
+            PlanRevisionView(
+                plan_id=row["plan_id"],
+                revision=int(row["revision"]),
+                status=row["status"],
+                plan_digest=row["plan_digest"] or "",
+            )
+            for row in rows
+        ]
 
     def next_revision(self, expert_id: str) -> int:
         with self._guard.lock:
@@ -160,23 +200,26 @@ class ResourceStore:
         expert_id: str,
         *,
         base_revision: int,
+        draft_revision: int | None,
         items: list[ResourceItemBody],
         runtime_profile: RuntimeProfileBody | None,
         owner_id: str,
     ) -> ResourcePlanView:
         active = self.get_active_plan(expert_id)
         current_active_rev = int(active["revision"]) if active else 0
-        if base_revision != current_active_rev:
-            draft = self.get_draft_plan(expert_id)
-            current_draft_rev = int(draft["revision"]) if draft else current_active_rev
-            if base_revision not in (current_active_rev, current_draft_rev):
+        existing_draft = self.get_draft_plan(expert_id)
+        if existing_draft is not None:
+            current_draft_rev = int(existing_draft["revision"])
+            if draft_revision != current_draft_rev:
                 raise PlanConflictError(
-                    f"base_revision {base_revision} stale "
-                    f"(active={current_active_rev}, draft={current_draft_rev})",
+                    f"draft revision stale (draft={current_draft_rev})",
                 )
+        elif base_revision != current_active_rev:
+            raise PlanConflictError(
+                f"base_revision {base_revision} stale (active={current_active_rev})",
+            )
 
         digest = compute_plan_digest(items)
-        existing_draft = self.get_draft_plan(expert_id)
         plan_id = existing_draft["plan_id"] if existing_draft else new_plan_id()
         revision = (
             int(existing_draft["revision"])
@@ -258,6 +301,7 @@ class ResourceStore:
                         item.sort_order if item.sort_order else index,
                     ),
                 )
+            conn.execute("DELETE FROM plan_validation WHERE plan_id = ?", (plan_id,))
         return self.get_resources_view(expert_id)
 
     def activate_draft(
@@ -272,6 +316,11 @@ class ResourceStore:
             raise PlanNotFoundError("no draft plan to activate")
         if draft.get("plan_digest") != expected_digest:
             raise PlanConflictError("plan digest mismatch; re-validate before activate")
+        snapshot = self.get_validation(draft["plan_id"])
+        if snapshot is None or not snapshot["valid"]:
+            raise PlanConflictError("draft has no current validation snapshot")
+        if snapshot["plan_digest"] != expected_digest:
+            raise PlanConflictError("validation snapshot is stale")
 
         now = _now()
         with self._tx() as conn:
@@ -285,6 +334,39 @@ class ResourceStore:
                 (PlanStatus.ACTIVE.value, now, actor_id, draft["plan_id"]),
             )
         return self.get_resources_view(expert_id)
+
+    def save_validation(self, plan_id: str, plan_digest: str, *, valid: bool) -> None:
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO plan_validation(plan_id, plan_digest, valid, created_at) "
+                "VALUES (?,?,?,?) "
+                "ON CONFLICT(plan_id) DO UPDATE SET "
+                "plan_digest=excluded.plan_digest, valid=excluded.valid, "
+                "created_at=excluded.created_at",
+                (plan_id, plan_digest, 1 if valid else 0, _now()),
+            )
+
+    def get_validation(self, plan_id: str) -> dict[str, Any] | None:
+        with self._guard.lock:
+            row = self._guard.conn.execute(
+                "SELECT * FROM plan_validation WHERE plan_id = ?",
+                (plan_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "plan_id": row["plan_id"],
+            "plan_digest": row["plan_digest"],
+            "valid": bool(row["valid"]),
+        }
+
+    def has_any_plan(self, expert_id: str) -> bool:
+        with self._guard.lock:
+            row = self._guard.conn.execute(
+                "SELECT 1 FROM resource_plan WHERE expert_id = ? LIMIT 1",
+                (expert_id,),
+            ).fetchone()
+        return row is not None
 
     def get_asset_by_digest(self, digest: str) -> dict[str, Any] | None:
         with self._guard.lock:
@@ -429,6 +511,24 @@ class ResourceStore:
         row = self.get_assembly(assembly_id)
         assert row is not None
         return row
+
+    def bump_attempt(self, assembly_id: str) -> None:
+        now = _now()
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE session_assembly SET attempt = attempt + 1, "
+                "state = ?, updated_at = ? WHERE assembly_id = ?",
+                (AssemblyState.PREPARING.value, now, assembly_id),
+            )
+
+    def list_grants(self, assembly_id: str) -> list[dict[str, Any]]:
+        with self._guard.lock:
+            rows = self._guard.conn.execute(
+                "SELECT resource_ref, permission, employee_id FROM resource_grant "
+                "WHERE assembly_id = ?",
+                (assembly_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def update_assembly_state(
         self,
