@@ -52,6 +52,14 @@ def resolve_admin_native_user(
     ``source`` may be a ``Request``, a header mapping, or ``None`` to fall back
     to the claims captured when the principal was verified.
     """
+    if principal.raw_claims.get("source") == "governance":
+        if principal.raw_claims.get("mapping_status") == "unverifiable":
+            return None, NativeIdentityState.UNMAPPED
+        native_user = str(principal.raw_claims.get("native_user_id") or "").strip()
+        if not native_user:
+            return None, NativeIdentityState.UNMAPPED
+        return native_user, NativeIdentityState.MAPPED
+
     proof_validated = (
         settings.auth_mode == "forwarded"
         and principal.raw_claims.get("source") == FORWARDED_SOURCE

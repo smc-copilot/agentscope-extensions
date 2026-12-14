@@ -21,28 +21,39 @@ import {
 import { useTranslation } from "@/i18n/useI18n";
 
 import { governanceApi, governanceRequest } from "../api/client";
-import { downstreamApi } from "../api/downstream";
 import { useMe } from "../session/AdminSession";
 import { ForbiddenPage } from "./ForbiddenPage";
 
-interface MemberView {
+interface AccountView {
   member_id: string;
-  external_subject: string;
+  username: string | null;
   display_name: string | null;
-  dept_id?: string | null;
   status: string;
   version: number;
   mapping_status: string;
+  native_user_id?: string | null;
   platform_roles: string[];
   expert_ids: string[];
+  password_configured?: boolean;
+  password_changed_at?: string | null;
+  sessions_revoked?: boolean;
+  delegation_errors?: { expert_id: string; message: string }[];
 }
 
-const ROLES = ["platform_admin", "expert_developer", "employee"] as const;
+const ROLES = ["platform_admin", "expert_developer"] as const;
+const PAGE_SIZE = 20;
 
 function sameIds(left: string[], right: string[]): boolean {
   const a = [...left].sort();
   const b = [...right].sort();
   return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function statusLabel(t: (key: string) => string, status: string): string {
+  if (status === "pending_password") return t("governance.members.pendingPassword");
+  if (status === "active") return t("governance.members.active");
+  if (status === "suspended") return t("governance.members.suspended");
+  return status;
 }
 
 export function MembersPage() {
@@ -55,46 +66,43 @@ export function MembersPage() {
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
-  const [mapping, setMapping] = useState("");
+  const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
-  const [subject, setSubject] = useState("");
+  const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [password, setPassword] = useState("");
+  const [passwordConfirm, setPasswordConfirm] = useState("");
   const [roles, setRoles] = useState<string[]>(["expert_developer"]);
   const [expertIds, setExpertIds] = useState<string[]>([]);
   const [initialExpertIds, setInitialExpertIds] = useState<string[]>([]);
   const [reason, setReason] = useState("");
-  const [editing, setEditing] = useState<MemberView | null>(null);
+  const [editing, setEditing] = useState<AccountView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [auditFor, setAuditFor] = useState<string | null>(null);
+  const [resetFor, setResetFor] = useState<AccountView | null>(null);
 
-  const members = useQuery({
-    queryKey: ["governance", "members", q, role, status, mapping],
+  const accounts = useQuery({
+    queryKey: ["governance", "accounts", q, role, status, page],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams();
       if (q) params.set("q", q);
       if (role) params.set("role", role);
       if (status) params.set("status", status);
-      if (mapping) params.set("mapping_status", mapping);
-      return governanceRequest<{ items: MemberView[]; total: number }>(
-        `/platform-members?${params.toString()}`,
+      params.set("page", String(page));
+      params.set("page_size", String(PAGE_SIZE));
+      return governanceRequest<{ items: AccountView[]; total: number }>(
+        `/governance-accounts?${params.toString()}`,
         { signal },
       );
     },
     enabled: !!allowed,
   });
-  const directory = useQuery({
-    queryKey: ["governance", "provision", subject],
-    queryFn: ({ signal }) =>
-      downstreamApi.searchSubjects(
-        { q: subject, subjectType: "employee", purpose: "provision" },
-        signal,
-      ),
-    enabled: open && !editing && subject.trim().length > 0,
-  });
   const experts = useQuery({
     queryKey: ["governance", "member-experts"],
     queryFn: ({ signal }) =>
       governanceApi.overview({ page: 1, page_size: 100, include_archived: true }, signal),
-    enabled: open,
+    enabled: !!allowed,
   });
   const audit = useQuery({
     queryKey: ["governance", "member-audit", auditFor],
@@ -123,9 +131,13 @@ export function MembersPage() {
     }
     return rows;
   }, [experts.data, initialExpertIds]);
+  const expertName = useMemo(() => {
+    const names = new Map(choices.map((expert) => [expert.expert_id, expert.name]));
+    return (id: string) => names.get(id) ?? id;
+  }, [choices]);
 
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: ["governance", "members"] });
+    queryClient.invalidateQueries({ queryKey: ["governance", "accounts"] });
 
   const save = useMutation({
     mutationFn: async () => {
@@ -141,31 +153,68 @@ export function MembersPage() {
           reason,
         };
         if (!sameIds(expertIds, initialExpertIds)) body.expert_ids = expertIds;
-        return governanceRequest<MemberView>(`/platform-members/${editing.member_id}`, {
+        return governanceRequest<AccountView>(`/platform-members/${editing.member_id}`, {
           method: "PATCH",
           body,
         });
       }
-      return governanceRequest<MemberView>("/platform-members", {
+      return governanceRequest<AccountView>("/governance-accounts", {
         method: "POST",
         body: {
-          external_subject: subject,
+          username,
+          display_name: displayName,
+          password,
+          password_confirm: passwordConfirm,
           roles,
           expert_ids: expertIds,
           reason,
         },
       });
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       setOpen(false);
       setError(null);
       setEditing(null);
+      setPassword("");
+      setPasswordConfirm("");
+      const failed = saved.delegation_errors ?? [];
+      setNotice(failed.length ? failed.map((item) => item.message).join(" ") : null);
+      refresh();
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const resetPassword = useMutation({
+    mutationFn: async () => {
+      if (!resetFor) throw new Error(t("governance.members.cancelled"));
+      return governanceRequest<AccountView>(
+        `/governance-accounts/${resetFor.member_id}/reset-password`,
+        {
+          method: "POST",
+          body: {
+            password,
+            password_confirm: passwordConfirm,
+            reason,
+          },
+        },
+      );
+    },
+    onSuccess: (saved) => {
+      setResetFor(null);
+      setPassword("");
+      setPasswordConfirm("");
+      setReason("");
+      setError(null);
+      setNotice(saved.sessions_revoked ? t("governance.members.sessionsRevoked") : null);
       refresh();
     },
     onError: (err: Error) => setError(err.message),
   });
 
   if (me.data && !allowed) return <ForbiddenPage reasonKey="governance.forbidden.missingRole" />;
+
+  const total = accounts.data?.total ?? 0;
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-auto p-6">
@@ -178,11 +227,15 @@ export function MembersPage() {
           type="button"
           onClick={() => {
             setEditing(null);
-            setSubject("");
+            setUsername("");
+            setDisplayName("");
+            setPassword("");
+            setPasswordConfirm("");
             setRoles(["expert_developer"]);
             setExpertIds([]);
             setInitialExpertIds([]);
             setReason("");
+            setError(null);
             setOpen(true);
           }}
         >
@@ -190,78 +243,118 @@ export function MembersPage() {
         </Button>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder={t("governance.members.search")} />
-        <select value={role} onChange={(event) => setRole(event.target.value)}>
+        <Input
+          value={q}
+          onChange={(event) => {
+            setPage(1);
+            setQ(event.target.value);
+          }}
+          placeholder={t("governance.members.search")}
+          aria-label={t("governance.members.search")}
+        />
+        <select
+          value={role}
+          aria-label={t("governance.members.roles")}
+          onChange={(event) => {
+            setPage(1);
+            setRole(event.target.value);
+          }}
+        >
           <option value="">{t("governance.members.roles")}</option>
           {ROLES.map((item) => (
-            <option key={item} value={item}>{item}</option>
+            <option key={item} value={item}>
+              {item}
+            </option>
           ))}
         </select>
-        <select value={status} onChange={(event) => setStatus(event.target.value)}>
+        <select
+          value={status}
+          aria-label={t("governance.members.status")}
+          onChange={(event) => {
+            setPage(1);
+            setStatus(event.target.value);
+          }}
+        >
           <option value="">{t("governance.members.status")}</option>
-          <option value="active">active</option>
-          <option value="suspended">suspended</option>
-        </select>
-        <select value={mapping} onChange={(event) => setMapping(event.target.value)}>
-          <option value="">{t("governance.members.mapping")}</option>
-          <option value="mapped">mapped</option>
-          <option value="unmapped">unmapped</option>
-          <option value="conflict">conflict</option>
-          <option value="unverifiable">unverifiable</option>
+          <option value="pending_password">{t("governance.members.pendingPassword")}</option>
+          <option value="active">{t("governance.members.active")}</option>
+          <option value="suspended">{t("governance.members.suspended")}</option>
         </select>
       </div>
+      {accounts.isError && (
+        <p className="text-destructive text-sm">{(accounts.error as Error).message}</p>
+      )}
       {error && <p className="text-destructive text-sm">{error}</p>}
+      {notice && <p className="text-sm">{notice}</p>}
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{t("governance.members.subject")}</TableHead>
+            <TableHead>{t("governance.members.username")}</TableHead>
+            <TableHead>{t("governance.members.displayName")}</TableHead>
             <TableHead>{t("governance.members.roles")}</TableHead>
             <TableHead>{t("governance.members.status")}</TableHead>
+            <TableHead>{t("governance.members.experts")}</TableHead>
+            <TableHead>{t("governance.members.mapping")}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
         <TableBody>
-          {(members.data?.items ?? []).map((member) => (
-            <TableRow key={member.member_id}>
+          {(accounts.data?.items ?? []).map((account) => (
+            <TableRow key={account.member_id}>
+              <TableCell>{account.username}</TableCell>
+              <TableCell>{account.display_name}</TableCell>
+              <TableCell>{account.platform_roles.join(", ")}</TableCell>
+              <TableCell>{statusLabel(t, account.status)}</TableCell>
+              <TableCell>{account.expert_ids.map(expertName).join(", ")}</TableCell>
               <TableCell>
-                {member.display_name || member.external_subject}
-                <span className="text-muted-foreground ml-2 text-xs">
-                  {member.mapping_status}
-                  {member.dept_id ? ` · ${member.dept_id}` : ""}
-                </span>
+                {account.mapping_status}
+                {account.native_user_id ? ` · ${account.native_user_id}` : ""}
               </TableCell>
-              <TableCell>{member.platform_roles.join(", ")}</TableCell>
-              <TableCell>{member.status}</TableCell>
               <TableCell className="text-right">
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    setEditing(member);
-                    setSubject(member.external_subject);
-                    setRoles(member.platform_roles);
-                    setExpertIds(member.expert_ids);
-                    setInitialExpertIds(member.expert_ids);
+                    setEditing(account);
+                    setUsername(account.username ?? "");
+                    setDisplayName(account.display_name ?? "");
+                    setPassword("");
+                    setPasswordConfirm("");
+                    setRoles(account.platform_roles);
+                    setExpertIds(account.expert_ids);
+                    setInitialExpertIds(account.expert_ids);
                     setReason("");
                     setOpen(true);
                   }}
                 >
                   {t("governance.members.edit")}
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => setAuditFor(member.member_id)}>
+                <Button size="sm" variant="ghost" onClick={() => setAuditFor(account.member_id)}>
                   {t("governance.members.audit")}
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => {
-                    const next = member.status === "active" ? "suspended" : "active";
+                    setPassword("");
+                    setPasswordConfirm("");
+                    setReason("");
+                    setResetFor(account);
+                  }}
+                >
+                  {t("governance.members.reset")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    const next = account.status === "suspended" ? "active" : "suspended";
                     const typed = window.prompt(t("governance.authz.reason"), "");
                     if (!typed) return;
-                    governanceRequest(`/platform-members/${member.member_id}`, {
+                    governanceRequest(`/platform-members/${account.member_id}`, {
                       method: "PATCH",
                       body: {
-                        expected_version: member.version,
+                        expected_version: account.version,
                         status: next,
                         reason: typed,
                       },
@@ -270,29 +363,38 @@ export function MembersPage() {
                       .catch((err: Error) => setError(err.message));
                   }}
                 >
-                  {member.status === "active"
-                    ? t("governance.members.suspend")
-                    : t("governance.members.restore")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    governanceRequest(
-                      `/platform-members/${member.member_id}/refresh-identity`,
-                      { method: "POST" },
-                    )
-                      .then(refresh)
-                      .catch((err: Error) => setError(err.message))
-                  }
-                >
-                  {t("governance.members.refresh")}
+                  {account.status === "suspended"
+                    ? t("governance.members.restore")
+                    : t("governance.members.suspend")}
                 </Button>
               </TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
+      <div className="flex items-center gap-2 text-sm">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={page <= 1}
+          onClick={() => setPage((current) => current - 1)}
+        >
+          {page}
+        </Button>
+        <span>
+          {t("governance.members.page")} {page} / {lastPage}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={page >= lastPage}
+          onClick={() => setPage((current) => current + 1)}
+        >
+          {page + 1}
+        </Button>
+      </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
@@ -302,24 +404,39 @@ export function MembersPage() {
           </DialogHeader>
           {!editing && (
             <>
-              <Input value={subject} onChange={(event) => setSubject(event.target.value)} />
-              <ul className="max-h-32 overflow-auto text-sm">
-                {(directory.data?.items ?? [])
-                  .filter((item) => item.selectable)
-                  .map((item) => (
-                    <li key={item.subject_id}>
-                      <button
-                        type="button"
-                        className="w-full px-2 py-1 text-left"
-                        onClick={() => setSubject(item.subject_id)}
-                      >
-                        {item.display_name || item.subject_id}
-                        {item.dept_id ? ` · ${item.dept_id}` : ""}
-                        {item.member_status ? ` (${item.member_status})` : ""}
-                      </button>
-                    </li>
-                  ))}
-              </ul>
+              <label className="text-sm">
+                {t("governance.members.username")}
+                <Input
+                  value={username}
+                  autoComplete="off"
+                  onChange={(event) => setUsername(event.target.value)}
+                />
+              </label>
+              <label className="text-sm">
+                {t("governance.members.displayName")}
+                <Input
+                  value={displayName}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                />
+              </label>
+              <label className="text-sm">
+                {t("governance.members.password")}
+                <Input
+                  type="password"
+                  value={password}
+                  autoComplete="new-password"
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>
+              <label className="text-sm">
+                {t("governance.members.confirmPassword")}
+                <Input
+                  type="password"
+                  value={passwordConfirm}
+                  autoComplete="new-password"
+                  onChange={(event) => setPasswordConfirm(event.target.value)}
+                />
+              </label>
             </>
           )}
           {ROLES.map((roleName) => (
@@ -360,11 +477,57 @@ export function MembersPage() {
           <Input
             value={reason}
             placeholder={t("governance.authz.reason")}
+            aria-label={t("governance.authz.reason")}
             onChange={(event) => setReason(event.target.value)}
           />
           <DialogFooter>
-            <Button type="button" disabled={save.isPending || !reason.trim()} onClick={() => save.mutate()}>
+            <Button
+              type="button"
+              disabled={save.isPending || !reason.trim()}
+              onClick={() => save.mutate()}
+            >
               {t("governance.authz.save")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!resetFor} onOpenChange={(next) => !next && setResetFor(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("governance.members.resetTitle")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm">{resetFor?.username}</p>
+          <label className="text-sm">
+            {t("governance.members.newPassword")}
+            <Input
+              type="password"
+              value={password}
+              autoComplete="new-password"
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+          <label className="text-sm">
+            {t("governance.members.confirmPassword")}
+            <Input
+              type="password"
+              value={passwordConfirm}
+              autoComplete="new-password"
+              onChange={(event) => setPasswordConfirm(event.target.value)}
+            />
+          </label>
+          <Input
+            value={reason}
+            placeholder={t("governance.authz.reason")}
+            aria-label={t("governance.authz.reason")}
+            onChange={(event) => setReason(event.target.value)}
+          />
+          <DialogFooter>
+            <Button
+              type="button"
+              disabled={resetPassword.isPending || !reason.trim()}
+              onClick={() => resetPassword.mutate()}
+            >
+              {t("governance.members.reset")}
             </Button>
           </DialogFooter>
         </DialogContent>

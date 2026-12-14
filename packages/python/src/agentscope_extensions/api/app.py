@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from agentscope_extensions.adapters.agentscope.client import AgentScopeClient
+from agentscope_extensions.api.routes_accounts import router as accounts_router
 from agentscope_extensions.api.routes_auth import router as auth_router
 from agentscope_extensions.api.routes_authz import router as authz_router
 from agentscope_extensions.api.routes_experts import router as experts_router
@@ -98,9 +99,12 @@ def create_app(
         AuthzDecisionService(authz_store, expert_store=store, epoch=epoch_service),
         epoch=epoch_service,
     )
-    member_service = MemberService(authz_store)
+    member_service = MemberService(authz_store, settings=settings)
     if settings.member_gate == "on" and settings.bootstrap_admin_subject:
-        member_service.bootstrap_admin(settings.bootstrap_admin_subject.strip())
+        member_service.bootstrap_admin(
+            settings.bootstrap_admin_subject.strip(),
+            password=settings.bootstrap_admin_password,
+        )
     session_binding_service = SessionBindingService(
         authz_store,
         authz_service,
@@ -198,6 +202,7 @@ def create_app(
 
     app.include_router(auth_router)
     app.include_router(authz_router)
+    app.include_router(accounts_router)
     app.include_router(members_router)
     app.include_router(sessions_router)
     app.include_router(experts_router)

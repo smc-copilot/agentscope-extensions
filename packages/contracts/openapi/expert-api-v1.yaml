@@ -78,6 +78,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/governance/login:
+    post:
+      summary: Sign in a governance account and set the session cookie
+      responses:
+        "200": { description: Account summary. The password is not returned }
+        "401": { description: Unknown account or wrong password }
+        "403": { description: Account is suspended }
+  /api/v1/auth/governance/logout:
+    post:
+      summary: Revoke the current governance session cookie
+      responses:
+        "200": { description: Signed out }
+  /api/v1/auth/governance/change-password:
+    post:
+      summary: Replace the governance password and rotate the session
+      responses:
+        "200": { description: Password changed. The new password is not returned }
+        "401": { description: Current password is wrong }
+        "403": { description: Not a governance session }
   /api/v1/auth/gate-check:
     get:
       summary: Expert management role gate

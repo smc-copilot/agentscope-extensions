@@ -193,10 +193,18 @@ class ExpertService:
                 created,
             )
 
-        # Compatibility path: create the native Agent, then govern it.
+        # Compatibility path: create the native Agent as the verified native
+        # user, then govern it under the caller's stable subject.
+        native_user, _state = self._governance.native_user(principal)
+        if native_user is None:
+            raise ExpertServiceError(
+                "native identity is not mapped for this administrator",
+                status_code=409,
+                error_code="NATIVE_IDENTITY_UNMAPPED",
+            )
         try:
             agent_id = self._agentscope.create_agent(
-                principal.subject,
+                native_user,
                 name=body.name,
                 system_prompt=body.system_prompt,
             )
@@ -216,7 +224,7 @@ class ExpertService:
             tag_ids=list(body.tag_ids),
             created_at=now,
             updated_at=now,
-            native_owner_id=principal.subject,
+            native_owner_id=native_user,
         )
         try:
             self._store.create_expert(expert)

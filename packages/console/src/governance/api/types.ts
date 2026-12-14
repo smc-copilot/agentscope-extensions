@@ -203,6 +203,11 @@ export interface MeResponse {
   member_version?: number | null;
   member_gate?: "on" | "off";
   role_source?: string;
+  username?: string | null;
+  password_configured?: boolean;
+  password_changed_at?: string | null;
+  native_user_id?: string | null;
+  native_mapping?: string;
 }
 
 /** Structured half of `ErrorResponse.detail`; strings are normalised into it. */

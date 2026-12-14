@@ -337,10 +337,9 @@ paths:
       responses:
         "200": { description: Page of members }
     post:
-      summary: Open a platform member from the directory
+      summary: Retired. Open a governance account instead of a directory subject
       responses:
-        "200": { description: Existing member, same intent }
-        "201": { description: Created }
+        "410": { description: Directory provisioning has moved }
   /api/v1/platform-members/{member_id}:
     get:
       summary: Platform member detail
@@ -360,6 +359,26 @@ paths:
       summary: Member audit page
       responses:
         "200": { description: Audit rows }
+  /api/v1/governance-accounts:
+    get:
+      summary: List governance accounts
+      responses:
+        "200": { description: Page of accounts. Password hashes are omitted }
+    post:
+      summary: Create a governance account with an initial password
+      responses:
+        "201": { description: Created. Failed delegations are listed and can be retried }
+        "409": { description: Username already exists }
+  /api/v1/governance-accounts/{member_id}/reset-password:
+    post:
+      summary: Reset a governance account password and revoke its sessions
+      parameters:
+        - name: member_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Password reset and previous sessions revoked }
 components:
   securitySchemes:
     bearerAuth:

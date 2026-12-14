@@ -10,7 +10,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 ACTIVE_BINDING_INDEX = "uq_experts_active_agent"
 ACTIVE_BINDING_PREDICATE = "deleted_at IS NULL AND status IN ('draft','active')"
@@ -199,6 +199,9 @@ def _ensure_platform_members(conn: sqlite3.Connection) -> None:
         "identity_checked_at TEXT,"
         "created_at TEXT NOT NULL,"
         "updated_at TEXT NOT NULL,"
+        "username TEXT,"
+        "session_epoch INTEGER NOT NULL DEFAULT 0,"
+        "native_user_id TEXT,"
         "UNIQUE(identity_source, external_subject)"
         ")"
     )
@@ -245,6 +248,65 @@ def _ensure_platform_members(conn: sqlite3.Connection) -> None:
         "detail_json TEXT,"
         "created_at TEXT NOT NULL"
         ")"
+    )
+
+
+def _ensure_governance_account_storage(conn: Any) -> None:
+    """Governance usernames, password hashes, and server-side sessions.
+
+    Fresh installs get the columns from ``_ensure_platform_members``. Existing
+    databases gain them here. Password hashes live only in
+    ``governance_credential``.
+    """
+    if isinstance(conn, sqlite3.Connection):
+        _ensure_column(conn, "platform_member", "username", "TEXT")
+        _ensure_column(
+            conn,
+            "platform_member",
+            "session_epoch",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        _ensure_column(conn, "platform_member", "native_user_id", "TEXT")
+    else:
+        for column, declaration in (
+            ("username", "TEXT"),
+            ("session_epoch", "INTEGER NOT NULL DEFAULT 0"),
+            ("native_user_id", "TEXT"),
+        ):
+            found = conn.execute(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_name = %s AND column_name = %s",
+                ("platform_member", column),
+            ).fetchone()
+            if found is None:
+                conn.execute(
+                    f"ALTER TABLE platform_member ADD COLUMN {column} {declaration}"
+                )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS governance_credential ("
+        "member_id TEXT PRIMARY KEY,"
+        "password_hash TEXT NOT NULL,"
+        "salt TEXT NOT NULL,"
+        "scrypt_n INTEGER NOT NULL,"
+        "scrypt_r INTEGER NOT NULL,"
+        "scrypt_p INTEGER NOT NULL,"
+        "changed_at TEXT NOT NULL,"
+        "must_change INTEGER NOT NULL"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS governance_session ("
+        "session_hash TEXT PRIMARY KEY,"
+        "member_id TEXT NOT NULL,"
+        "epoch INTEGER NOT NULL,"
+        "expires_at TEXT NOT NULL,"
+        "created_at TEXT NOT NULL"
+        ")"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_governance_username "
+        "ON platform_member(username) "
+        "WHERE identity_source = 'governance' AND username IS NOT NULL"
     )
 
 
@@ -361,6 +423,13 @@ def migrate(conn: sqlite3.Connection) -> None:
             (10,),
         )
         current = 10
+    if current < 11:
+        _ensure_governance_account_storage(conn)
+        conn.execute(
+            "INSERT INTO schema_version(version) VALUES (?)",
+            (11,),
+        )
+        current = 11
     # Fresh installs via schema.sql still need the unique indexes and orphan
     # table (schema.sql creates tables; unique indexes are migration-only
     # because an upgraded database may still hold duplicates).
@@ -371,6 +440,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     _ensure_native_owner_column(conn)
     _ensure_phase2_columns(conn)
     _ensure_platform_members(conn)
+    _ensure_governance_account_storage(conn)
     _ensure_active_binding_unique(conn)
     conn.commit()
 

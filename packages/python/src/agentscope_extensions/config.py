@@ -111,11 +111,16 @@ class Settings(BaseSettings):
     require_redis_epoch: bool = False
     verify_native_session_owner: bool = False
     hindsight_base_url: str | None = None
-    # off: header roles stay authoritative (existing tests).
-    # on: platform_admin / expert_developer / employee come from platform_member.
+    # off: forwarded and mock roles stay authoritative.
+    # on: a governance session takes platform_admin / expert_developer from
+    # its governance account. Runtime employee calls do not read that table.
     member_gate: Literal["off", "on"] = "off"
-    # Used once, only while the gate is on and no active platform admin exists.
+    # Used once, only while the gate is on and no platform admin row exists.
     bootstrap_admin_subject: str | None = None
+    # Initial credential for that admin. Applied only when the account has
+    # none yet, and never written to logs by this process.
+    bootstrap_admin_password: str | None = None
+    governance_session_ttl_seconds: int = 12 * 60 * 60
 
     sqlite_path: Path = Field(
         default_factory=lambda: Path(".data") / "experts.db",

@@ -130,7 +130,6 @@ class InvocationService:
                         raise
                     record = self._store.get(invocation_id) or record
         if record.status == InvocationStatus.COMPLETED:
-            self._require_member(principal)
             try:
                 self._authz.ensure_can(principal, record.expert_id, Permission.INVOKE)
             except AuthzError as exc:
@@ -311,7 +310,6 @@ class InvocationService:
         return expert
 
     def _ensure_invoke(self, principal: Principal, expert_id: str) -> None:
-        self._require_member(principal)
         try:
             self._authz.ensure_can(principal, expert_id, Permission.INVOKE)
         except AuthzError as exc:
@@ -320,32 +318,6 @@ class InvocationService:
                 status_code=exc.status_code or 403,
                 error_code=exc.error_code or "AUTH_REVOKED",
             ) from exc
-
-    def _require_member(self, principal: Principal) -> None:
-        if self._settings is None or self._settings.member_gate != "on":
-            return
-        lookup = getattr(self._members, "lookup", None)
-        if not callable(lookup):
-            return
-        view = lookup(principal.subject)
-        if view is None:
-            raise InvocationError(
-                "platform membership is required",
-                status_code=403,
-                error_code="MEMBER_REQUIRED",
-            )
-        if view["status"] != "active":
-            raise InvocationError(
-                "platform member is suspended",
-                status_code=403,
-                error_code="MEMBER_SUSPENDED",
-            )
-        if view["mapping_status"] == "conflict":
-            raise InvocationError(
-                "native user mapping conflicts",
-                status_code=409,
-                error_code="NATIVE_MAPPING_CONFLICT",
-            )
 
     def _native_user(self, principal: Principal) -> str:
         try:

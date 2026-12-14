@@ -11,9 +11,21 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
 
+from agentscope_extensions.auth.governance_session import (
+    COOKIE_NAME,
+    principal_from_account,
+)
 from agentscope_extensions.auth.principal import ActorContext, Principal, Role
 from agentscope_extensions.auth.verifiers import MockJwtVerifier, roles_from_raw
 from agentscope_extensions.config import Settings
+
+_PASSWORD_CHANGE_ALLOWED = frozenset(
+    {
+        ("GET", "/api/v1/auth/me"),
+        ("POST", "/api/v1/auth/governance/change-password"),
+        ("POST", "/api/v1/auth/governance/logout"),
+    }
+)
 
 
 def get_settings(request: Request) -> Settings:
@@ -105,6 +117,12 @@ async def get_principal(
     Tests/dev (``mock``): Bearer token minted by ``MockJwtVerifier``.
     """
     explicit_ctx = _parse_actor_context(x_as_actor_context)
+    governance = _governance_principal(request)
+    if governance is not None:
+        _reject_spoofed_user_id(governance, x_user_id)
+        _require_password_changed(request, governance)
+        request.state.principal = _gated(request, governance)
+        return request.state.principal
 
     if settings.auth_mode == "forwarded":
         if (
@@ -180,17 +198,66 @@ async def get_principal(
     return request.state.principal
 
 
+def _governance_principal(request: Request) -> Principal | None:
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        return None
+    members = getattr(request.app.state, "member_service", None)
+    if members is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "message": "governance session expired",
+                "error_code": "SESSION_EXPIRED",
+            },
+        )
+    account = members.resolve_session(token)
+    if account is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "message": "governance session expired",
+                "error_code": "SESSION_EXPIRED",
+            },
+        )
+    return principal_from_account(account)
+
+
+def _require_password_changed(request: Request, principal: Principal) -> None:
+    if principal.raw_claims.get("member_status") != "pending_password":
+        return
+    path = request.url.path.rstrip("/") or "/"
+    if (request.method.upper(), path) in _PASSWORD_CHANGE_ALLOWED:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={
+            "message": "password change required",
+            "error_code": "PASSWORD_CHANGE_REQUIRED",
+        },
+    )
+
+
 def _gated(request: Request, principal: Principal) -> Principal:
     settings = getattr(request.app.state, "settings", None)
     members = getattr(request.app.state, "member_service", None)
-    if settings is None or getattr(settings, "member_gate", "off") != "on":
+    source = principal.raw_claims.get("source")
+    if source != "governance":
         claims = dict(principal.raw_claims)
         claims.setdefault("member_status", "not_enabled")
         claims.setdefault("platform_roles", [])
         claims.setdefault("mapping_status", "not_enabled")
         claims.setdefault("member_version", None)
+        claims.setdefault("password_configured", False)
+        claims.setdefault("password_changed_at", None)
+        claims.setdefault("native_user_id", None)
+        claims.setdefault("username", None)
         return principal.model_copy(update={"raw_claims": claims})
-    if members is None:
+    if (
+        settings is None
+        or getattr(settings, "member_gate", "off") != "on"
+        or members is None
+    ):
         return principal
     return members.apply_gate(principal)
 

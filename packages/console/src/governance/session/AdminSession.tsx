@@ -11,9 +11,12 @@ import {
 import type { ReactNode } from "react";
 import { Outlet } from "react-router-dom";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useTranslation } from "@/i18n/useI18n";
 
-import { ApiError, governanceApi } from "../api/client";
+import { ApiError, governanceApi, governanceRequest } from "../api/client";
 import type { GlobalCapabilities, MeResponse } from "../api/types";
 import { EMPTY_GLOBAL_CAPABILITIES } from "../lib/capabilities";
 import { ForbiddenPage } from "../pages/ForbiddenPage";
@@ -78,6 +81,124 @@ export function useMe() {
   });
 }
 
+function GovernanceLogin({ onDone }: { onDone: () => void }) {
+  const { t } = useTranslation();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  return (
+    <form
+      className="mx-auto flex w-full max-w-sm flex-col gap-3 p-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setPending(true);
+        setError(null);
+        governanceRequest("/auth/governance/login", {
+          method: "POST",
+          body: { username, password },
+        })
+          .then(() => onDone())
+          .catch((err: Error) => {
+            const suspended =
+              err instanceof ApiError && err.errorCode === "ACCOUNT_SUSPENDED";
+            setError(suspended ? t("governance.login.suspended") : err.message);
+          })
+          .finally(() => setPending(false));
+      }}
+    >
+      <h1 className="text-lg font-medium">{t("governance.login.title")}</h1>
+      <p className="text-muted-foreground text-sm">{t("governance.login.expired")}</p>
+      <label className="text-sm">
+        {t("governance.login.username")}
+        <Input
+          value={username}
+          autoComplete="username"
+          onChange={(event) => setUsername(event.target.value)}
+        />
+      </label>
+      <label className="text-sm">
+        {t("governance.login.password")}
+        <Input
+          type="password"
+          value={password}
+          autoComplete="current-password"
+          onChange={(event) => setPassword(event.target.value)}
+        />
+      </label>
+      {error && <p className="text-destructive text-sm">{error}</p>}
+      <Button type="submit" disabled={pending || !username.trim() || !password}>
+        {t("governance.login.submit")}
+      </Button>
+    </form>
+  );
+}
+
+function PasswordChange({ onDone }: { onDone: () => void }) {
+  const { t } = useTranslation();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  return (
+    <form
+      className="mx-auto flex w-full max-w-sm flex-col gap-3 p-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setPending(true);
+        setError(null);
+        governanceRequest("/auth/governance/change-password", {
+          method: "POST",
+          body: {
+            current_password: current,
+            new_password: next,
+            new_password_confirm: confirm,
+          },
+        })
+          .then(() => onDone())
+          .catch((err: Error) => setError(err.message))
+          .finally(() => setPending(false));
+      }}
+    >
+      <h1 className="text-lg font-medium">{t("governance.login.changeTitle")}</h1>
+      <label className="text-sm">
+        {t("governance.login.current")}
+        <Input
+          type="password"
+          value={current}
+          autoComplete="current-password"
+          onChange={(event) => setCurrent(event.target.value)}
+        />
+      </label>
+      <label className="text-sm">
+        {t("governance.login.next")}
+        <Input
+          type="password"
+          value={next}
+          autoComplete="new-password"
+          onChange={(event) => setNext(event.target.value)}
+        />
+      </label>
+      <label className="text-sm">
+        {t("governance.login.confirm")}
+        <Input
+          type="password"
+          value={confirm}
+          autoComplete="new-password"
+          onChange={(event) => setConfirm(event.target.value)}
+        />
+      </label>
+      {error && <p className="text-destructive text-sm">{error}</p>}
+      <Button type="submit" disabled={pending || !current || !next || !confirm}>
+        {t("governance.login.changeSubmit")}
+      </Button>
+    </form>
+  );
+}
+
 export function RequireGovernance() {
   const queryClient = useQueryClient();
   const previousSubject = useRef<string | null>(null);
@@ -125,6 +246,18 @@ export function RequireGovernance() {
         <Skeleton className="h-64 w-full" />
       </div>
     );
+  }
+
+  const refreshMe = () => {
+    void queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
+  };
+
+  if (error instanceof ApiError && error.isUnauthenticated) {
+    return <GovernanceLogin onDone={refreshMe} />;
+  }
+
+  if (data?.member_status === "pending_password") {
+    return <PasswordChange onDone={refreshMe} />;
   }
 
   if (!value) {
