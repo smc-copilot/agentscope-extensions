@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import threading
 import time
@@ -17,10 +18,10 @@ from agentscope_extensions.auth.native_user_map import (
     resolve_native_user_id,
 )
 from agentscope_extensions.auth.principal import Principal
-from agentscope_extensions.authz.models import SessionBinding
+from agentscope_extensions.authz.models import SessionBinding, SessionBindingStatus
 from agentscope_extensions.authz.store import AuthzStore
 from agentscope_extensions.config import Settings
-from agentscope_extensions.experts.models import Expert
+from agentscope_extensions.experts.models import Expert, ExpertStatus, utc_now
 from agentscope_extensions.resources.delegation import (
     DelegationProvider,
     NoopDelegationProvider,
@@ -89,6 +90,21 @@ class AssemblyService:
     ) -> SessionAssemblyView:
         plan = self.resolve_plan(expert.expert_id)
         if plan is None:
+            if self._store.has_any_plan(expert.expert_id):
+                return SessionAssemblyView(
+                    assembly_id="",
+                    session_id=binding.session_id,
+                    workspace_id=binding.workspace_id or "",
+                    expert_id=expert.expert_id,
+                    agent_id=expert.agent_id,
+                    employee_id=principal.subject,
+                    revision=0,
+                    plan_digest="",
+                    state=AssemblyState.FAILED,
+                    attempt=0,
+                    created_at="",
+                    updated_at="",
+                )
             return SessionAssemblyView(
                 assembly_id="",
                 session_id=binding.session_id,
@@ -218,6 +234,40 @@ class AssemblyService:
         )
         return view
 
+    def retry_assembly(
+        self,
+        assembly_id: str,
+        principal: Principal,
+    ) -> SessionAssemblyView:
+        row = self._store.get_assembly(assembly_id)
+        if row is None:
+            raise AgentScopeError("assembly not found", status_code=404)
+        plan = self._store.get_plan(str(row["plan_id"]))
+        if plan is None:
+            raise AgentScopeError("locked plan is missing", status_code=409)
+        self._store.bump_attempt(assembly_id)
+        now = utc_now()
+        expert = Expert(
+            expert_id=row["expert_id"],
+            agent_id=row["agent_id"],
+            name="",
+            owner_id=principal.subject,
+            status=ExpertStatus.ACTIVE,
+            created_at=now,
+            updated_at=now,
+        )
+        binding = SessionBinding(
+            session_id=row["session_id"],
+            employee_id=principal.subject,
+            expert_id=row["expert_id"],
+            agent_id=row["agent_id"],
+            workspace_id=row["workspace_id"] or None,
+            status=SessionBindingStatus.ACTIVE,
+            created_at=now,
+            updated_at=now,
+        )
+        return self._prepare_items(principal, expert, binding, plan, assembly_id)
+
     def _prepare_items(
         self,
         principal: Principal,
@@ -242,6 +292,7 @@ class AssemblyService:
         required_failed = False
         any_optional_failed = False
         grants: list[tuple[str, str, str]] = []
+        blocked: set[str] = set()
 
         for item in items:
             iid = item.item_id or item.resource_ref
@@ -249,18 +300,22 @@ class AssemblyService:
             state = ItemAssemblyState.READY
             reason = ""
             resolved = item.resource_ref
-            observed = item.digest
+            observed = ""
 
             try:
-                if item.kind == ResourceKind.SKILL:
-                    self._push_skill(
+                if any(dep in blocked for dep in item.depends_on):
+                    state = (
+                        ItemAssemblyState.FAILED
+                        if item.required
+                        else ItemAssemblyState.DEGRADED
+                    )
+                    reason = ResourceErrorCode.DEPENDENCY_FAILED.value
+                elif item.kind == ResourceKind.SKILL:
+                    observed = self._push_skill(
                         native_user,
                         expert.agent_id,
                         native_session,
                         item,
-                    )
-                    grants.append(
-                        (item.resource_ref, "knowledge:read", principal.subject)
                     )
                 elif item.kind == ResourceKind.READONLY_ASSET:
                     blob = (
@@ -273,6 +328,9 @@ class AssemblyService:
                         reason = ResourceErrorCode.RESOURCE_UNRESOLVED.value
                     elif blob:
                         resolved = blob["path"]
+                        observed = _hash_tree(Path(blob["path"]))
+                        if not observed:
+                            reason = ResourceErrorCode.OBSERVED_DIGEST_UNKNOWN.value
                 elif item.kind == ResourceKind.MCP:
                     needs_delegation = bool(item.config.get("employee_delegation"))
                     if (
@@ -304,10 +362,18 @@ class AssemblyService:
                             item.config.get("tool_ref", item.resource_ref),
                         )
                         grants.append((tool_ref, "tool:invoke", principal.subject))
+                elif item.kind == ResourceKind.RUNTIME:
+                    if _runtime_needs_precreate(item):
+                        state = (
+                            ItemAssemblyState.FAILED
+                            if item.required
+                            else ItemAssemblyState.DEGRADED
+                        )
+                        reason = ResourceErrorCode.RUNTIME_PRECREATE_UNSUPPORTED.value
                 elif item.kind == ResourceKind.KNOWLEDGE:
                     if self._knowledge is None:
                         state = ItemAssemblyState.UNAVAILABLE
-                        reason = ResourceErrorCode.RESOURCE_UNRESOLVED.value
+                        reason = ResourceErrorCode.KNOWLEDGE_UNAVAILABLE.value
                     else:
                         ok, code = self._knowledge.prepare_scope(
                             principal,
@@ -321,7 +387,7 @@ class AssemblyService:
                                 else ItemAssemblyState.DEGRADED
                             )
                             reason = (
-                                code or ResourceErrorCode.KNOWLEDGE_NOT_ALLOWED.value
+                                code or ResourceErrorCode.KNOWLEDGE_UNAVAILABLE.value
                             )
                         else:
                             grants.append(
@@ -335,6 +401,8 @@ class AssemblyService:
                 state = ItemAssemblyState.FAILED
                 reason = exc.error_code or "AGENTSCOPE_ERROR"
 
+            if not observed and state == ItemAssemblyState.READY and not reason:
+                reason = ResourceErrorCode.OBSERVED_DIGEST_UNKNOWN.value
             finished = time.time()
             self._store.upsert_item_result(
                 assembly_id,
@@ -346,11 +414,20 @@ class AssemblyService:
                 started_at=str(started),
                 finished_at=str(finished),
             )
-            if state in (ItemAssemblyState.FAILED, ItemAssemblyState.UNAVAILABLE):
-                if item.required:
-                    required_failed = True
-                else:
-                    any_optional_failed = True
+            if item.required and state in (
+                ItemAssemblyState.FAILED,
+                ItemAssemblyState.UNAVAILABLE,
+            ):
+                required_failed = True
+                blocked.add(iid)
+            elif state in (
+                ItemAssemblyState.FAILED,
+                ItemAssemblyState.UNAVAILABLE,
+                ItemAssemblyState.DEGRADED,
+            ):
+                any_optional_failed = True
+                if state != ItemAssemblyState.DEGRADED:
+                    blocked.add(iid)
 
         self._store.replace_grants(assembly_id, grants)
 
@@ -371,7 +448,7 @@ class AssemblyService:
         agent_id: str,
         native_session: str,
         item: Any,
-    ) -> None:
+    ) -> str:
         blob = self._store.get_asset_by_digest(item.digest) if item.digest else None
         if blob is None:
             raise AgentScopeError(
@@ -408,6 +485,11 @@ class AssemblyService:
                 {"path": path, "size": len(content)} for path, content in files
             ],
         }
+        digest = hashlib.sha256()
+        for path, content in files:
+            digest.update(path.encode())
+            digest.update(content)
+        observed = digest.hexdigest()
         existing = self._agentscope.list_workspace_skills(
             native_user,
             agent_id,
@@ -423,7 +505,7 @@ class AssemblyService:
             if isinstance(skill, dict):
                 remote_digest = skill.get("digest") or skill.get("content_digest")
             if item.digest and remote_digest and str(remote_digest) == str(item.digest):
-                return
+                return observed
             raise AgentScopeError(
                 f"skill {item.resource_ref!r} already exists and digest "
                 "cannot be confirmed; refusing silent overwrite",
@@ -436,3 +518,37 @@ class AssemblyService:
             files=files,
             manifest=manifest,
         )
+        return observed
+
+
+def _runtime_needs_precreate(item: Any) -> bool:
+    config = item.config or {}
+    return bool(
+        item.digest
+        or config.get("image_digest")
+        or config.get("mount")
+        or config.get("mounts")
+        or config.get("mount_policy_ref")
+    )
+
+
+def _hash_tree(root: Path) -> str:
+    if root.is_file():
+        digest = hashlib.sha256()
+        digest.update(root.name.encode())
+        digest.update(root.read_bytes())
+        return digest.hexdigest()
+    if not root.is_dir():
+        return ""
+    files: list[tuple[str, bytes]] = []
+    for path in root.rglob("*"):
+        if path.is_file():
+            files.append((path.relative_to(root).as_posix(), path.read_bytes()))
+    if not files:
+        return ""
+    files.sort(key=lambda item: item[0])
+    digest = hashlib.sha256()
+    for path, content in files:
+        digest.update(path.encode())
+        digest.update(content)
+    return digest.hexdigest()

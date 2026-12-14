@@ -91,6 +91,7 @@ def assembly_env(tmp_path: Path) -> dict[str, Any]:
         DraftPlanBody(base_revision=0, items=items),
         actor_id="admin",
     )
+    plans.validate(expert.expert_id)
     plans.activate(
         expert.expert_id,
         expected_digest=compute_plan_digest(items),
@@ -115,8 +116,12 @@ def assembly_env(tmp_path: Path) -> dict[str, Any]:
     )
     return {
         "expert": expert,
+        "experts": experts,
+        "resources": resources,
+        "plans": plans,
         "assembly": assembly,
         "as_client": as_client,
+        "sessions": sessions,
         "binding": _binding("sess_1", expert.expert_id, expert.agent_id),
     }
 
@@ -171,3 +176,227 @@ def test_failed_assembly_blocks_hook(assembly_env: dict[str, Any]) -> None:
 
     view = assembly.ensure_assembly(_principal(), expert, binding)
     assert view.state == AssemblyState.FAILED
+
+
+def test_observed_digest_is_not_copied_from_the_plan(
+    assembly_env: dict[str, Any],
+) -> None:
+    assembly: AssemblyService = assembly_env["assembly"]
+    resources = assembly_env["resources"]
+    view = assembly.ensure_assembly(
+        _principal(),
+        assembly_env["expert"],
+        assembly_env["binding"],
+    )
+    assert view.items
+    observed = view.items[0].observed_digest
+    assert observed
+    assert observed != view.plan_digest
+    grants = resources.list_grants(view.assembly_id)
+    assert all(grant["permission"] != "knowledge:read" for grant in grants)
+
+
+def test_old_session_keeps_locked_revision(assembly_env: dict[str, Any]) -> None:
+    assembly: AssemblyService = assembly_env["assembly"]
+    plans: PlanService = assembly_env["plans"]
+    resources = assembly_env["resources"]
+    expert: Expert = assembly_env["expert"]
+    first = assembly.ensure_assembly(_principal(), expert, assembly_env["binding"])
+    digest = hashlib.sha256(b"skill").hexdigest()
+    later = [
+        ResourceItemBody(
+            kind=ResourceKind.SKILL,
+            resource_ref="skill-b",
+            digest=digest,
+        ),
+    ]
+    plans.save_draft(
+        expert.expert_id,
+        DraftPlanBody(base_revision=first.revision, items=later),
+        actor_id="admin",
+    )
+    plans.validate(expert.expert_id)
+    plans.activate(
+        expert.expert_id,
+        expected_digest=compute_plan_digest(later),
+        actor_id="admin",
+    )
+    again = assembly.ensure_assembly(_principal(), expert, assembly_env["binding"])
+    assert again.revision == first.revision
+    assert again.assembly_id == first.assembly_id
+    fresh = assembly.ensure_assembly(
+        _principal(),
+        expert,
+        _binding("sess_2", expert.expert_id, expert.agent_id),
+    )
+    assert fresh.revision != first.revision
+    assert (
+        resources.get_assembly(fresh.assembly_id)["plan_id"]
+        != resources.get_assembly(first.assembly_id)["plan_id"]
+    )
+
+
+def test_no_plan_differs_from_plan_without_active_revision(
+    assembly_env: dict[str, Any],
+) -> None:
+    assembly: AssemblyService = assembly_env["assembly"]
+    experts = assembly_env["experts"]
+    plans: PlanService = assembly_env["plans"]
+    bare = Expert(
+        expert_id=new_id("exp"),
+        agent_id="agent_bare",
+        name="Bare",
+        description="",
+        owner_id="admin",
+        status=ExpertStatus.ACTIVE,
+        category_id=None,
+        folder_id=None,
+        created_at=utc_now(),
+        updated_at=utc_now(),
+    )
+    experts.create_expert(bare)
+    empty = assembly.ensure_assembly(
+        _principal(),
+        bare,
+        _binding("sess_bare", bare.expert_id, bare.agent_id),
+    )
+    assert empty.state == AssemblyState.READY
+    assert empty.assembly_id == ""
+
+    pending = Expert(
+        expert_id=new_id("exp"),
+        agent_id="agent_pending",
+        name="Pending",
+        description="",
+        owner_id="admin",
+        status=ExpertStatus.ACTIVE,
+        category_id=None,
+        folder_id=None,
+        created_at=utc_now(),
+        updated_at=utc_now(),
+    )
+    experts.create_expert(pending)
+    plans.save_draft(
+        pending.expert_id,
+        DraftPlanBody(
+            base_revision=0,
+            items=[
+                ResourceItemBody(kind=ResourceKind.SKILL, resource_ref="skill-a"),
+            ],
+        ),
+        actor_id="admin",
+    )
+    failed = assembly.ensure_assembly(
+        _principal(),
+        pending,
+        _binding("sess_pending", pending.expert_id, pending.agent_id),
+    )
+    assert failed.state == AssemblyState.FAILED
+    assert failed.assembly_id == ""
+
+
+def test_retry_prepares_again_without_chat(assembly_env: dict[str, Any]) -> None:
+    assembly: AssemblyService = assembly_env["assembly"]
+    client = assembly_env["as_client"]
+    view = assembly.ensure_assembly(
+        _principal(),
+        assembly_env["expert"],
+        assembly_env["binding"],
+    )
+    client.reset_mock()
+    retried = assembly.retry_assembly(view.assembly_id, _principal())
+    assert retried.attempt == 2
+    assert client.upload_workspace_skill.call_count == 1
+    assert client.chat.call_count == 0
+    assert client.send_message.call_count == 0
+
+
+def test_optional_runtime_degrades_and_required_knowledge_fails(
+    assembly_env: dict[str, Any],
+) -> None:
+    assembly: AssemblyService = assembly_env["assembly"]
+    plans: PlanService = assembly_env["plans"]
+    resources = assembly_env["resources"]
+    experts = assembly_env["experts"]
+    digest = hashlib.sha256(b"skill").hexdigest()
+
+    def publish(expert: Expert, items: list[ResourceItemBody]) -> None:
+        saved = plans.save_draft(
+            expert.expert_id,
+            DraftPlanBody(base_revision=0, items=items),
+            actor_id="admin",
+        )
+        plan_digest = compute_plan_digest(items)
+        resources.save_validation(saved.draft_plan_id or "", plan_digest, valid=True)
+        plans.activate(
+            expert.expert_id,
+            expected_digest=plan_digest,
+            actor_id="admin",
+        )
+
+    runtime_expert = Expert(
+        expert_id=new_id("exp"),
+        agent_id="agent_runtime",
+        name="Runtime",
+        description="",
+        owner_id="admin",
+        status=ExpertStatus.ACTIVE,
+        category_id=None,
+        folder_id=None,
+        created_at=utc_now(),
+        updated_at=utc_now(),
+    )
+    experts.create_expert(runtime_expert)
+    publish(
+        runtime_expert,
+        [
+            ResourceItemBody(
+                kind=ResourceKind.RUNTIME,
+                resource_ref="image-a",
+                required=False,
+                config={"image_digest": digest},
+            ),
+        ],
+    )
+    degraded = assembly.ensure_assembly(
+        _principal(),
+        runtime_expert,
+        _binding("sess_runtime", runtime_expert.expert_id, runtime_expert.agent_id),
+    )
+    assert degraded.state == AssemblyState.DEGRADED
+    assert degraded.items[0].reason_code == "RUNTIME_PRECREATE_UNSUPPORTED"
+
+    knowledge_expert = Expert(
+        expert_id=new_id("exp"),
+        agent_id="agent_knowledge",
+        name="Knowledge",
+        description="",
+        owner_id="admin",
+        status=ExpertStatus.ACTIVE,
+        category_id=None,
+        folder_id=None,
+        created_at=utc_now(),
+        updated_at=utc_now(),
+    )
+    experts.create_expert(knowledge_expert)
+    publish(
+        knowledge_expert,
+        [
+            ResourceItemBody(
+                kind=ResourceKind.KNOWLEDGE,
+                resource_ref="collection-a",
+                required=True,
+            ),
+        ],
+    )
+    blocked = assembly.ensure_assembly(
+        _principal(),
+        knowledge_expert,
+        _binding(
+            "sess_knowledge",
+            knowledge_expert.expert_id,
+            knowledge_expert.agent_id,
+        ),
+    )
+    assert blocked.state == AssemblyState.FAILED
+    assert blocked.items[0].reason_code == "KNOWLEDGE_UNAVAILABLE"

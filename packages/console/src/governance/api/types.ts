@@ -201,6 +201,8 @@ export interface MeResponse {
   platform_roles?: string[];
   mapping_status?: string;
   member_version?: number | null;
+  member_gate?: "on" | "off";
+  role_source?: string;
 }
 
 /** Structured half of `ErrorResponse.detail`; strings are normalised into it. */

@@ -130,6 +130,10 @@ class Settings(BaseSettings):
 
     # Public base URL of this Extension API (MCP proxy URLs in assembly).
     extension_base_url: str = "http://127.0.0.1:8080"
+    # Optional external selectors. Empty means that kind stays unavailable.
+    weknora_base_url: str | None = None
+    delegation_base_url: str | None = None
+    resource_catalog_url: str | None = None
 
     @field_validator("native_ui_agent_path_template")
     @classmethod

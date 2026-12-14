@@ -54,7 +54,11 @@ class ResourceErrorCode(StrEnum):
     ASSEMBLY_FAILED = "ASSEMBLY_FAILED"
     TOOL_NOT_ALLOWED = "TOOL_NOT_ALLOWED"
     KNOWLEDGE_NOT_ALLOWED = "KNOWLEDGE_NOT_ALLOWED"
+    KNOWLEDGE_UNAVAILABLE = "KNOWLEDGE_UNAVAILABLE"
     DELEGATION_UNAVAILABLE = "DELEGATION_UNAVAILABLE"
+    OBSERVED_DIGEST_UNKNOWN = "OBSERVED_DIGEST_UNKNOWN"
+    DEPENDENCY_FAILED = "DEPENDENCY_FAILED"
+    RUNTIME_PRECREATE_UNSUPPORTED = "RUNTIME_PRECREATE_UNSUPPORTED"
 
 
 class RuntimeProfileBody(BaseModel):
@@ -79,6 +83,7 @@ class ResourceItemBody(BaseModel):
 
 class DraftPlanBody(BaseModel):
     base_revision: int = 0
+    draft_revision: int | None = None
     items: list[ResourceItemBody] = Field(default_factory=list)
     runtime_profile: RuntimeProfileBody | None = None
 
@@ -94,6 +99,20 @@ class ValidatePlanResult(BaseModel):
     valid: bool
     issues: list[ValidationIssue] = Field(default_factory=list)
     plan_digest: str | None = None
+    plan_id: str | None = None
+    revision: int | None = None
+
+
+class ValidationSnapshot(BaseModel):
+    plan_digest: str
+    valid: bool
+
+
+class PlanRevisionView(BaseModel):
+    plan_id: str
+    revision: int
+    status: str
+    plan_digest: str
 
 
 class ResourcePlanView(BaseModel):
@@ -104,6 +123,9 @@ class ResourcePlanView(BaseModel):
     draft_plan_id: str | None = None
     plan_digest: str | None = None
     items: list[ResourceItemBody] = Field(default_factory=list)
+    active_items: list[ResourceItemBody] = Field(default_factory=list)
+    draft_items: list[ResourceItemBody] = Field(default_factory=list)
+    validation: ValidationSnapshot | None = None
     runtime_profile: RuntimeProfileBody | None = None
 
 

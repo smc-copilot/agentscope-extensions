@@ -130,6 +130,7 @@ class InvocationService:
                         raise
                     record = self._store.get(invocation_id) or record
         if record.status == InvocationStatus.COMPLETED:
+            self._require_member(principal)
             try:
                 self._authz.ensure_can(principal, record.expert_id, Permission.INVOKE)
             except AuthzError as exc:

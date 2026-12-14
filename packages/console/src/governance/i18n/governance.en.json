@@ -11,7 +11,13 @@
       "edit": "Edit",
       "suspend": "Suspend",
       "restore": "Restore",
-      "expert": "Delegated expert id"
+      "expert": "Delegated expert id",
+      "refresh": "Refresh mapping",
+      "audit": "Audit",
+      "mapping": "Mapping",
+      "gateOff": "Member gate is off. Saved roles stay in the member table, but the signed-in role still comes from the trusted entry until ASEXT_MEMBER_GATE=on.",
+      "clearDelegations": "Remove every expert delegation for this member?",
+      "cancelled": "Edit cancelled"
     },
     "tabs": {
       "all": "All",
@@ -236,7 +242,27 @@
       "revision": "Revision",
       "noItems": "The plan has no items.",
       "noAssemblies": "No session assembly recorded.",
-      "unavailable": "The resource module did not return a plan for this expert."
+      "unavailable": "The resource module did not return a plan for this expert.",
+      "activeItems": "Active plan",
+      "draftItems": "Draft",
+      "saveDraft": "Save draft",
+      "validate": "Validate",
+      "activate": "Activate",
+      "history": "Revision history",
+      "useAsDraft": "New draft",
+      "expectedDigest": "Expected digest",
+      "observedDigest": "Observed digest",
+      "reason": "Reason",
+      "retry": "Retry preparation",
+      "detail": "Detail",
+      "diffTitle": "Confirm activation",
+      "confirmActivate": "Activation applies to new sessions. Locked sessions stay on their revision.",
+      "added": "Added",
+      "removed": "Removed",
+      "unchanged": "No item differences.",
+      "catalogUnavailable": "Unavailable",
+      "validationIssues": "Validation",
+      "noCatalogEntries": "Nothing in the catalog for this kind."
     },
     "forbidden": {
       "title": "Expert governance is not available for this identity",

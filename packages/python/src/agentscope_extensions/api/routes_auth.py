@@ -28,7 +28,11 @@ class MockTokenRequest(BaseModel):
 
 
 @router.get("/me")
-def me(principal: Annotated[Principal, Depends(get_principal)]) -> dict:
+def me(
+    principal: Annotated[Principal, Depends(get_principal)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict:
+    gate = settings.member_gate
     return {
         "subject": principal.subject,
         "roles": [r.value for r in principal.roles],
@@ -42,6 +46,8 @@ def me(principal: Annotated[Principal, Depends(get_principal)]) -> dict:
         "platform_roles": principal.raw_claims.get("platform_roles", []),
         "mapping_status": principal.raw_claims.get("mapping_status", "not_enabled"),
         "member_version": principal.raw_claims.get("member_version"),
+        "member_gate": gate,
+        "role_source": "member_table" if gate == "on" else "forwarded_header",
     }
 
 

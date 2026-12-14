@@ -11,7 +11,7 @@ from agentscope_extensions.adapters.agentscope.client import (
     AgentScopeClient,
     AgentScopeError,
 )
-from agentscope_extensions.auth.principal import Principal
+from agentscope_extensions.auth.principal import Principal, Role
 from agentscope_extensions.config import Settings
 
 if TYPE_CHECKING:
@@ -130,15 +130,32 @@ class ExpertService:
         status: ExpertStatus | None = None,
         include_archived: bool = False,
     ) -> list[ExpertView]:
-        experts = self._store.list_experts(
-            q=q,
-            category_id=category_id,
-            folder_id=folder_id,
-            tag_id=tag_id,
-            status=status,
-            owner_id=self._governance.scope_owner(principal),
-            include_archived=include_archived,
-        )
+        if self._governance._settings.member_gate == "on" and (
+            Role.PLATFORM_ADMIN not in principal.roles
+        ):
+            experts = self._store.list_experts(
+                q=q,
+                category_id=category_id,
+                folder_id=folder_id,
+                tag_id=tag_id,
+                status=status,
+                include_archived=include_archived,
+            )
+            experts = [
+                expert
+                for expert in experts
+                if self._governance.in_scope(principal, expert)
+            ]
+        else:
+            experts = self._store.list_experts(
+                q=q,
+                category_id=category_id,
+                folder_id=folder_id,
+                tag_id=tag_id,
+                status=status,
+                owner_id=self._governance.scope_owner(principal),
+                include_archived=include_archived,
+            )
         return [
             self._to_view(e, check_health=False, principal=principal) for e in experts
         ]

@@ -533,6 +533,7 @@ def test_06_skill_manifest_paths_and_422_fails_assembly(tmp_path: Path) -> None:
         DraftPlanBody(base_revision=0, items=items),
         actor_id="admin",
     )
+    plans.validate(expert.expert_id)
     plans.activate(
         expert.expert_id,
         expected_digest=compute_plan_digest(items),
@@ -655,6 +656,7 @@ def test_06_existing_skill_without_digest_fails(tmp_path: Path) -> None:
         DraftPlanBody(base_revision=0, items=items),
         actor_id="admin",
     )
+    plans.validate(expert.expert_id)
     plans.activate(
         expert.expert_id,
         expected_digest=compute_plan_digest(items),
