@@ -79,6 +79,7 @@ function parseDetail(status: number, raw: string): ApiErrorDetail {
 }
 
 export interface RequestOptions {
+  idempotencyKey?: string;
   method?: string;
   body?: unknown;
   signal?: AbortSignal;
@@ -86,6 +87,7 @@ export interface RequestOptions {
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers({ [ACTOR_CONTEXT_HEADER]: "admin" });
+  if (options.idempotencyKey) headers.set("Idempotency-Key", options.idempotencyKey);
   const hasBody = options.body !== undefined;
   if (hasBody) headers.set("Content-Type", "application/json");
 

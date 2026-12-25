@@ -10,7 +10,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 ACTIVE_BINDING_INDEX = "uq_experts_active_agent"
 ACTIVE_BINDING_PREDICATE = "deleted_at IS NULL AND status IN ('draft','active')"
@@ -433,6 +433,9 @@ def migrate(conn: sqlite3.Connection) -> None:
     if current < 12:
         conn.execute("INSERT INTO schema_version(version) VALUES (?)", (12,))
         current = 12
+    if current < 13:
+        conn.execute("INSERT INTO schema_version(version) VALUES (?)", (13,))
+        current = 13
     # Fresh installs via schema.sql still need the unique indexes and orphan
     # table (schema.sql creates tables; unique indexes are migration-only
     # because an upgraded database may still hold duplicates).

@@ -139,6 +139,7 @@ class Settings(BaseSettings):
     weknora_base_url: str | None = None
     delegation_base_url: str | None = None
     resource_catalog_url: str | None = None
+    workbench_catalog_path: Path | None = None
 
     @field_validator("native_ui_agent_path_template")
     @classmethod

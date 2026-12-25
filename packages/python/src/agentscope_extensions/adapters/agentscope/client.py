@@ -147,7 +147,9 @@ class AgentScopeClient:
             self._raise_http(response, action="schema v2")
         return response.json()
 
-    def list_agents(self, user_id: str) -> list[dict[str, Any]]:
+    def list_agents(
+        self, user_id: str, *, require_complete: bool = False
+    ) -> list[dict[str, Any]]:
         try:
             response = self._client.get(
                 "/agent/",
@@ -158,6 +160,15 @@ class AgentScopeClient:
         if response.status_code >= 400:
             self._raise_http(response, action="list agents")
         payload = response.json()
+        if require_complete:
+            entries = payload.get("agents")
+            count = payload.get("total")
+            if (
+                not isinstance(entries, list)
+                or type(count) is not int
+                or count != len(entries)
+            ):
+                raise ValueError("native list incomplete")
         return list(payload.get("agents") or [])
 
     @staticmethod

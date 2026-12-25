@@ -21,6 +21,7 @@ from agentscope_extensions.api.routes_resources import router as resources_route
 from agentscope_extensions.api.routes_sessions import router as sessions_router
 from agentscope_extensions.api.routes_taxonomies import router as taxonomies_router
 from agentscope_extensions.api.workbench import router as workbench_router
+from agentscope_extensions.api.workbench_drafts import router as draft_router
 from agentscope_extensions.auth.verifiers import MockJwtVerifier, build_verifier
 from agentscope_extensions.authz.decision import AuthzDecisionService
 from agentscope_extensions.authz.epoch import AuthEpochService
@@ -209,6 +210,7 @@ def create_app(
     app.include_router(experts_router)
     app.include_router(governance_router)
     app.include_router(workbench_router)
+    app.include_router(draft_router)
     app.include_router(taxonomies_router)
     app.include_router(invocation_router)
     app.include_router(resources_router)

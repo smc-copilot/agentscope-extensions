@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Annotated, NoReturn
@@ -97,12 +98,41 @@ class WBRoute(APIRoute):
                     except (ValueError, RecursionError):
                         reject("INVALID_JSON", 422)
                 response = await handler(request)
-            except (RequestValidationError, RecursionError):
+            except (RequestValidationError, RecursionError) as err:
+                location = []
+                if isinstance(err, RequestValidationError) and err.errors():
+                    location = [
+                        k
+                        for k in err.errors()[0].get("loc", ())
+                        if isinstance(k, int)
+                        or str(k)
+                        in {
+                            "name",
+                            "description",
+                            "category_id",
+                            "folder_id",
+                            "tag_ids",
+                            "native",
+                            "system_prompt",
+                            "chat_config",
+                            "context_config",
+                            "invite_config",
+                            "react_config",
+                            "business",
+                            "items",
+                            "config",
+                            "tools",
+                            "edit_version",
+                            "source_token",
+                            "schema_version",
+                        }
+                    ]
                 response = JSONResponse(
                     {
                         "detail": {
                             "error_code": "INVALID_INPUT",
                             "message": "INVALID_INPUT",
+                            "field": "/" + "/".join(map(str, location)),
                         }
                     },
                     422,
@@ -130,12 +160,25 @@ Ref = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^\S+$")]
 Hash = Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
 
 
+SECRET = re.compile(
+    r"(?i)(?:bearer\s+[\w.\-]+|"
+    r"(?:api[_-]?key|password|token|authorization|secret)[\"']?\s*[:=]\s*\S+|"
+    r"://[^\s/]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[a-zA-Z0-9_-]{16,})"
+)
+
+
 class Meta(Strict):
     name: str
     description: str = Field(default="", max_length=4096)
     category_id: Ref | None = None
     folder_id: Ref | None = None
     tag_ids: list[Ref] = Field(default_factory=list, max_length=200)
+
+    @model_validator(mode="after")
+    def no_credentials(self):
+        if SECRET.search(canonical(self.model_dump())):
+            raise ValueError
+        return self
 
     @field_validator("name")
     @classmethod
@@ -446,8 +489,3 @@ def view(state, p, expert_id):
         },
         "service": {"state": "UNVERIFIED"},
     }
-
-
-@router.get(E + "/workbench")
-def workbench(request: Request, p: Manager, expert_id: str):
-    return view(request.app.state, p, expert_id)

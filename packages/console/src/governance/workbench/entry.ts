@@ -1,4 +1,5 @@
 import type { CreateAgentRequest } from "@/api";
+import { ApiError as NativeApiError } from "@/api/client";
 import { agentApi } from "@/api/agent";
 import { ApiError, request } from "../api/client";
 import type { ExpertView } from "../api/types";
@@ -35,6 +36,10 @@ export function bind(meta: Meta, agent_id: string, op?: string) {
   });
 }
 export function explain(e: unknown) {
+  if (e instanceof ApiError && e.errorCode === "INVALID_INPUT") {
+    const field = (e.detail as { field?: string }).field;
+    return "请检查字段格式、权限范围或是否包含敏感内容 " + (field ?? "");
+  }
   return e instanceof ApiError
     ? (e.errorCode ?? "HTTP " + e.status)
     : e instanceof Error
@@ -42,12 +47,19 @@ export function explain(e: unknown) {
       : "请求未完成";
 }
 // Never put the prompt or the complete form into an intent, location or browser storage.
+export class RejectedCreate extends Error {}
 export async function createOnce(
   op: string,
   meta: Meta,
   native: CreateAgentRequest,
   live: () => boolean,
 ) {
+  if (
+    /(?:bearer\s+[\w.-]+|(?:api[_-]?key|password|token|authorization|secret)\s*[:=]\s*\S+|:\/\/[^\s/]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[a-zA-Z0-9_-]{16,})/i.test(
+      JSON.stringify(native),
+    )
+  )
+    throw new Error("请移除配置中疑似凭据的内容。");
   const bytes = new TextEncoder().encode(JSON.stringify({ meta, native }));
   const intent_hash = Array.from(
     new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
@@ -71,7 +83,13 @@ export async function createOnce(
     const created = await agentApi.create(native, { silent: true });
     agent_id = created.agent_id;
     if (!agent_id) throw new Error();
-  } catch {
+  } catch (err) {
+    if (live() && err instanceof NativeApiError && err.status === 422) {
+      await post(base + "/result", { rejected_422: true });
+      throw new RejectedCreate(
+        "原生表单校验未通过，请检查上下文比例和邀请说明后重新提交。",
+      );
+    }
     throw new Error("原生创建结果待核对。请回到待办，查证后纳管已有 Agent。");
   }
   if (!live()) throw new Error("当前身份已变更，请核对待办。");

@@ -68,7 +68,8 @@ def test_fresh_database_is_current_schema(tmp_path: Path) -> None:
         "v"
     ]
     assert "workbench_intent" in _tables(conn)
-    assert version == SCHEMA_VERSION == 12
+    assert "expert_draft" in _tables(conn)
+    assert version == SCHEMA_VERSION == 13
     assert "platform_member" in _tables(conn)
     assert "governance_credential" in _tables(conn)
     assert "governance_session" in _tables(conn)
