@@ -186,6 +186,24 @@ export function ExpertGovernancePage() {
           <CircleAlert className="size-3.5" />
           {t("governance.filters.needReview")}
         </Button>
+        <Button
+          variant={filters.owner_id === me.subject ? "default" : "outline"}
+          onClick={() =>
+            update({
+              owner_id: filters.owner_id === me.subject ? undefined : me.subject,
+            })
+          }
+        >
+          {t("governance.filters.mine")}
+        </Button>
+        <Button
+          variant={filters.has_workbench_draft ? "default" : "outline"}
+          onClick={() =>
+            update({ has_workbench_draft: !filters.has_workbench_draft })
+          }
+        >
+          {t("governance.filters.hasDraft")}
+        </Button>
 
         {hasActiveFilters(filters) && (
           <Button
@@ -223,6 +241,7 @@ export function ExpertGovernancePage() {
           items={items}
           taxonomy={taxonomy ?? null}
           filtered={hasActiveFilters(filters)}
+          unverified={overview.total === null || overview.total === undefined}
           onClearFilters={() => setSearchParams(new URLSearchParams(), { replace: true })}
           onBind={(agentId) => navigate("/experts/adopt", { state: { agentId } })}
           onOpenDetail={(expertId) => openDetail({ expert_id: expertId })}

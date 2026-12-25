@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Boxes, Plug, Plus, Trash2 } from "lucide-react";
+import { BookOpen, Boxes, Cpu, FileLock, Plug, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,11 +23,19 @@ import {
   type Kind,
 } from "./data";
 
-const icons = { SKILL: Boxes, KNOWLEDGE: BookOpen, MCP: Plug };
+const icons = {
+  SKILL: Boxes,
+  READONLY_ASSET: FileLock,
+  KNOWLEDGE: BookOpen,
+  MCP: Plug,
+  RUNTIME: Cpu,
+};
 const subtitle = {
   SKILL: "选择已登记的技能版本",
+  READONLY_ASSET: "只读规则、数据或脚本，路径限制在受管根内",
   KNOWLEDGE: "按员工可见范围检索 WeKnora",
   MCP: "仅启用批准清单中的工具",
+  RUNTIME: "选择已登记环境，不在此录入策略或试连",
 };
 type Result = { entries: Entry[]; source_state: string; catalog_token: string };
 type Props = {

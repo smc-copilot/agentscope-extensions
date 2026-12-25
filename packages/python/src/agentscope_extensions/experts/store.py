@@ -465,6 +465,16 @@ class ExpertStore:
             ).fetchall()
         return {r["agent_id"] for r in rows}
 
+    def workbench_draft_expert_ids(self) -> set[str]:
+        with self._guard.lock:
+            try:
+                rows = self._guard.conn.execute(
+                    "SELECT expert_id FROM expert_draft"
+                ).fetchall()
+            except Exception:  # noqa: BLE001
+                return set()
+        return {r["expert_id"] for r in rows}
+
     # --- audit ---
     def record_audit(
         self,

@@ -26,6 +26,7 @@ interface Props {
   items: GovernanceItem[];
   taxonomy: TaxonomySnapshot | null;
   filtered: boolean;
+  unverified?: boolean;
   onClearFilters: () => void;
   onBind: (agentId: string) => void;
   onOpenDetail: (expertId: string) => void;
@@ -42,6 +43,7 @@ export function GovernanceTable({
   items,
   taxonomy,
   filtered,
+  unverified,
   onClearFilters,
   onBind,
   onOpenDetail,
@@ -62,10 +64,22 @@ export function GovernanceTable({
       <Empty>
         <EmptyHeader>
           <EmptyTitle>
-            {t(filtered ? "governance.empty.filteredTitle" : "governance.empty.title")}
+            {t(
+              filtered
+                ? "governance.empty.filteredTitle"
+                : unverified
+                  ? "governance.empty.unverifiedTitle"
+                  : "governance.empty.title",
+            )}
           </EmptyTitle>
           <EmptyDescription>
-            {t(filtered ? "governance.empty.filteredBody" : "governance.empty.body")}
+            {t(
+              filtered
+                ? "governance.empty.filteredBody"
+                : unverified
+                  ? "governance.empty.unverifiedBody"
+                  : "governance.empty.body",
+            )}
           </EmptyDescription>
         </EmptyHeader>
         {filtered && (

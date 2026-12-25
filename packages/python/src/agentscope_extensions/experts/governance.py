@@ -67,6 +67,7 @@ class GovernanceFilters(BaseModel):
     status: ExpertStatus | None = None
     relation: RelationState | None = None
     include_archived: bool = False
+    has_workbench_draft: bool | None = None
     page: int = 1
     page_size: int = DEFAULT_PAGE_SIZE
 
@@ -185,6 +186,7 @@ class GovernanceService:
                 )
             conflicts = self._store.conflicted_agent_ids()
             bound_agent_ids = self._store.active_binding_agent_ids()
+            draft_ids = self._store.workbench_draft_expert_ids()
             governance_status = SourceStatus(
                 state=SourceState.OK,
                 complete=True,
@@ -192,7 +194,7 @@ class GovernanceService:
             )
         except Exception:  # noqa: BLE001
             logger.exception("governance query failed")
-            experts, conflicts, bound_agent_ids = [], set(), set()
+            experts, conflicts, bound_agent_ids, draft_ids = [], set(), set(), set()
             governance_status = SourceStatus(
                 state=SourceState.UNAVAILABLE,
                 complete=False,
@@ -233,7 +235,7 @@ class GovernanceService:
             )
 
         rows.sort(key=_sort_key)
-        matched = [row for row in rows if _matches(row, filters)]
+        matched = [row for row in rows if _matches(row, filters, draft_ids)]
         page_size = max(1, min(filters.page_size, MAX_PAGE_SIZE))
         page = max(1, filters.page)
         start = (page - 1) * page_size
@@ -618,7 +620,11 @@ def _sort_key(item: GovernanceItem) -> tuple[str, str, str]:
     )
 
 
-def _matches(item: GovernanceItem, filters: GovernanceFilters) -> bool:
+def _matches(
+    item: GovernanceItem,
+    filters: GovernanceFilters,
+    draft_ids: set[str] | None = None,
+) -> bool:
     if not filters.include_archived and item.relation is RelationState.ARCHIVED:
         return False
     if filters.relation is not None and item.relation is not filters.relation:
@@ -638,6 +644,12 @@ def _matches(item: GovernanceItem, filters: GovernanceFilters) -> bool:
             return False
     if filters.status and (expert is None or expert.status != filters.status):
         return False
+    if filters.has_workbench_draft is not None:
+        has_draft = bool(
+            expert is not None and draft_ids and expert.expert_id in draft_ids
+        )
+        if has_draft is not filters.has_workbench_draft:
+            return False
     return not (
         filters.tag_id and (expert is None or filters.tag_id not in expert.tag_ids)
     )

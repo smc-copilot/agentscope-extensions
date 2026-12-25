@@ -113,6 +113,7 @@ export interface OverviewQuery {
   status?: ExpertStatus;
   relation?: RelationState;
   include_archived?: boolean;
+  has_workbench_draft?: boolean;
   need_review?: boolean;
   page?: number;
   page_size?: number;

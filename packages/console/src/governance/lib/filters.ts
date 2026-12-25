@@ -34,6 +34,7 @@ export function parseFilters(params: URLSearchParams): OverviewFilters {
     owner_id: one(params, "owner_id"),
     status: rawStatus && STATUSES.includes(rawStatus) ? rawStatus : undefined,
     need_review: params.get("need_review") === "1",
+    has_workbench_draft: params.get("has_workbench_draft") === "1",
     page: Number.isFinite(page) && page > 0 ? page : 1,
   };
 }
@@ -48,6 +49,7 @@ export function writeFilters(filters: OverviewFilters): URLSearchParams {
   if (filters.owner_id) params.set("owner_id", filters.owner_id);
   if (filters.status) params.set("status", filters.status);
   if (filters.need_review) params.set("need_review", "1");
+  if (filters.has_workbench_draft) params.set("has_workbench_draft", "1");
   if (filters.page && filters.page > 1) params.set("page", String(filters.page));
   return params;
 }
@@ -61,6 +63,7 @@ export function hasActiveFilters(filters: OverviewFilters): boolean {
     filters.owner_id ||
     filters.status ||
     filters.need_review ||
+    filters.has_workbench_draft ||
     filters.tab !== "all"
   );
 }
@@ -82,6 +85,7 @@ export function toQuery(filters: OverviewFilters): OverviewQuery {
     status: filters.status,
     relation,
     include_archived: filters.tab === "archived",
+    has_workbench_draft: filters.has_workbench_draft || undefined,
     page: filters.page,
   };
 }

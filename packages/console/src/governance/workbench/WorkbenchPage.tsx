@@ -515,6 +515,21 @@ function Editor({
               静态预检
             </Button>
           )}
+          {bound && view?.expert.agent_id && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!view.actions?.debug_source?.allowed}
+              title="打开已绑定原生定义，不运行工作台草稿"
+              onClick={() =>
+                navigate(`/chat/${view.expert.agent_id}`, {
+                  state: { returnTo: `/experts/${bound}/workbench` },
+                })
+              }
+            >
+              原生调试
+            </Button>
+          )}
           <Button
             size="sm"
             disabled={
@@ -757,7 +772,19 @@ function Editor({
                 id={bound}
                 items={body.items}
                 disabled={disabled}
-                change={(items) => patch({ items })}
+                change={(items) =>
+                  patch({
+                    items,
+                    runtime_profile: items.some((item) => item.kind === "RUNTIME")
+                      ? (body.runtime_profile ?? {
+                          image_digest: "",
+                          dependency_lock_ref: "",
+                          mount_policy_ref: "",
+                          egress_policy_ref: "",
+                        })
+                      : null,
+                  })
+                }
               />
             </aside>
           </div>

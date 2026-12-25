@@ -159,6 +159,11 @@ paths:
             type: boolean
             default: false
         - in: query
+          name: has_workbench_draft
+          schema:
+            type: boolean
+          description: When set, keep only experts that do or do not have a workbench draft head
+        - in: query
           name: page
           schema:
             type: integer
@@ -1780,8 +1785,10 @@ paths:
         schema:
           enum:
           - SKILL
+          - READONLY_ASSET
           - KNOWLEDGE
           - MCP
+          - RUNTIME
           type: string
           title: Kind
       - name: q
@@ -1939,8 +1946,10 @@ paths:
         schema:
           enum:
           - SKILL
+          - READONLY_ASSET
           - KNOWLEDGE
           - MCP
+          - RUNTIME
           type: string
           title: Kind
       - name: expert_id
@@ -3434,14 +3443,34 @@ components:
       - identity_mode
       - tools
       title: Tools
+    WBRuntimeProfile:
+      properties:
+        image_digest:
+          type: string
+        dependency_lock_ref:
+          type: string
+        mount_policy_ref:
+          type: string
+        egress_policy_ref:
+          type: string
+      additionalProperties: false
+      type: object
+      required:
+      - image_digest
+      - dependency_lock_ref
+      - mount_policy_ref
+      - egress_policy_ref
+      title: WBRuntimeProfile
     WBItem:
       properties:
         kind:
           type: string
           enum:
           - SKILL
+          - READONLY_ASSET
           - KNOWLEDGE
           - MCP
+          - RUNTIME
           title: Kind
         resource_ref:
           type: string
@@ -3556,7 +3585,9 @@ components:
           maxItems: 200
           title: Items
         runtime_profile:
-          type: 'null'
+          anyOf:
+          - $ref: '#/components/schemas/WBRuntimeProfile'
+          - type: 'null'
           title: Runtime Profile
       additionalProperties: false
       type: object

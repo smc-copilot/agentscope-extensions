@@ -118,6 +118,8 @@
       "owner": "Owner",
       "any": "Any",
       "needReview": "Needs review",
+      "hasDraft": "Has new draft",
+      "mine": "Owned by me",
       "clear": "Clear filters"
     },
     "page": {
@@ -135,8 +137,10 @@
       "unnamed": "(unnamed)"
     },
     "empty": {
-      "title": "Nothing to show yet",
+      "title": "Both sources confirmed empty",
       "body": "No native agent is visible to you and no governance record exists for your scope.",
+      "unverifiedTitle": "Unverified",
+      "unverifiedBody": "A source is incomplete, so an empty list is not a confirmed empty set.",
       "filteredTitle": "No match for these filters",
       "filteredBody": "Unmanaged agents carry no enterprise fields, so any enterprise filter excludes them."
     },

@@ -119,6 +119,9 @@ function overviewSearch(query: OverviewQuery): string {
   put("status", query.status);
   put("relation", query.relation);
   if (query.include_archived) params.set("include_archived", "true");
+  if (query.has_workbench_draft !== undefined) {
+    params.set("has_workbench_draft", query.has_workbench_draft ? "true" : "false");
+  }
   if (query.page && query.page > 1) params.set("page", String(query.page));
   if (query.page_size) params.set("page_size", String(query.page_size));
   const text = params.toString();

@@ -24,7 +24,7 @@ Counter = Annotated[int, Field(ge=0, le=MAX)]
 Text = Annotated[str, Field(max_length=4096)]
 Short = Annotated[str, Field(max_length=256)]
 Id = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[\w@.:/-]+$")]
-Kind = Literal["SKILL", "KNOWLEDGE", "MCP"]
+Kind = Literal["SKILL", "READONLY_ASSET", "MCP", "KNOWLEDGE", "RUNTIME"]
 
 
 def digest(data):
@@ -146,19 +146,34 @@ class Tools(Strict):
     tools: list[Id] = Field(min_length=1, max_length=200)
 
 
+class ReadOnlyAsset(Strict):
+    read_only: Literal[True]
+
+
+class Profile(Strict):
+    image_digest: str
+    dependency_lock_ref: str
+    mount_policy_ref: str
+    egress_policy_ref: str
+
+
 class Item(Selection):
     item_id: Id
     required: bool
     depends_on: list[Id] = Field(max_length=200)
     sort_order: Counter
-    config: Strict | Knowledge | Tools
+    config: Strict | Knowledge | Tools | ReadOnlyAsset
 
     @model_validator(mode="after")
     def kind_config(self):
-        if (
-            type(self.config)
-            is not {"SKILL": Strict, "KNOWLEDGE": Knowledge, "MCP": Tools}[self.kind]
-        ):
+        expected = {
+            "SKILL": Strict,
+            "KNOWLEDGE": Knowledge,
+            "MCP": Tools,
+            "READONLY_ASSET": ReadOnlyAsset,
+            "RUNTIME": Strict,
+        }[self.kind]
+        if type(self.config) is not expected:
             raise ValueError
         if isinstance(self.config, Tools) and len(set(self.config.tools)) != len(
             self.config.tools
@@ -175,7 +190,7 @@ class Body(Meta):
     business: Business
     native: Native
     items: list[Item] = Field(max_length=200)
-    runtime_profile: None
+    runtime_profile: Profile | None
 
     @model_validator(mode="after")
     def graph(self):
@@ -343,6 +358,26 @@ def issue_list(body, model, entries):
                 "资源管理员",
                 level,
             )
+        elif item.kind == "RUNTIME":
+            profile = body.runtime_profile
+            missing = profile is None or not all(
+                (
+                    profile.image_digest,
+                    profile.dependency_lock_ref,
+                    profile.mount_policy_ref,
+                    profile.egress_policy_ref,
+                )
+            )
+            if missing:
+                add(
+                    "RUNTIME_LOCK_MISSING",
+                    "/runtime_profile",
+                    "运行环境锁或策略缺失",
+                    "补齐镜像摘要、依赖锁、挂载和出口策略",
+                    item,
+                    "环境管理员",
+                    level,
+                )
         elif (
             item.kind == "MCP"
             and entry

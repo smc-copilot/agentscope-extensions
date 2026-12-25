@@ -33,11 +33,11 @@ import { EditAgentDialog } from "@/components/dialog/EditAgentDialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTranslation } from "@/i18n/useI18n";
 
-import { governanceApi } from "../api/client";
-import type { ExpertView } from "../api/types";
+import { governanceApi, request } from "../api/client";
+import type { ExpertView, GovernanceItem, RowCapabilities } from "../api/types";
 import { BindingSummary } from "../components/BindingSummary";
 import { ExpertMetadataForm } from "../components/ExpertMetadataForm";
-import { useOverview, OVERVIEW_QUERY_KEY } from "../hooks/useOverview";
+import { OVERVIEW_QUERY_KEY } from "../hooks/useOverview";
 import { useTaxonomy } from "../hooks/useTaxonomy";
 import {
   hasErrors,
@@ -85,18 +85,38 @@ export function ExpertDetailPage() {
   const expert = expertQuery.data;
 
   const { data: taxonomy } = useTaxonomy();
-  // The row carries the capabilities and the viewer's native visibility;
-  // the expert record alone cannot say whether this viewer may edit the
-  // native definition. Narrowed by name so the lookup does not depend on
-  // this expert landing on the first page of an unfiltered overview.
-  const { data: overview } = useOverview(
-    { q: expert?.name, include_archived: true, page_size: 100 },
-    !!expert,
-  );
-  const row = useMemo(
-    () => overview?.items.find((item) => item.expert?.expert_id === expertId) ?? null,
-    [overview?.items, expertId],
-  );
+  // Action rights come from the exact expert workbench aggregate, never from a
+  // name-filtered overview page that can miss the 101st same-name record.
+  const workbenchQuery = useQuery({
+    queryKey: ["governance", "workbench", expertId],
+    queryFn: ({ signal }) =>
+      request<{
+        capabilities?: RowCapabilities;
+        native?: GovernanceItem["native"];
+        owners?: { governance: string; native: string | null };
+        health?: string;
+      }>(`/experts/${encodeURIComponent(expertId)}/workbench`, { signal }),
+    enabled: !!expertId,
+  });
+  const row = useMemo(() => {
+    const bench = workbenchQuery.data;
+    if (!bench || !expert) return null;
+    return {
+      agent_id: expert.agent_id,
+      relation: "managed" as const,
+      capabilities: bench.capabilities ?? {},
+      native: bench.native ?? null,
+      expert: {
+        expert_id: expert.expert_id,
+        name: expert.name,
+        description: expert.description,
+        owner_id: expert.owner_id,
+        status: expert.status,
+        tag_ids: expert.tag_ids,
+        updated_at: expert.updated_at,
+      },
+    };
+  }, [workbenchQuery.data, expert]);
 
   const [metadata, setMetadata] = useState<ExpertMetadataValues | null>(null);
   const [errors, setErrors] = useState<MetadataErrors>({});
@@ -211,6 +231,11 @@ export function ExpertDetailPage() {
           <p className="text-muted-foreground text-xs">
             {t("governance.detail.updatedAt", { value: expert.updated_at })}
           </p>
+          <p className="text-muted-foreground text-xs">
+            治理负责人 {workbenchQuery.data?.owners?.governance ?? expert.owner_id}
+            {" · "}
+            原生 Owner {workbenchQuery.data?.owners?.native ?? expert.native_owner_id ?? "未记录"}
+          </p>
           {reason && (
             <p className="text-muted-foreground text-xs">
               {t(reason, { defaultValue: expert.reason_code ?? "" })}
@@ -231,7 +256,11 @@ export function ExpertDetailPage() {
           <Button
             variant="outline"
             disabled={!canDebug}
-            onClick={() => navigate(`/chat/${expert.agent_id}`)}
+            onClick={() =>
+              navigate(`/chat/${expert.agent_id}`, {
+                state: { returnTo: `/experts/${expertId}` },
+              })
+            }
           >
             <Bug className="size-3.5" />
             {t("governance.actions.debug")}

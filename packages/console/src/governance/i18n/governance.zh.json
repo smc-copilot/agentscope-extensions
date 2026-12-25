@@ -118,6 +118,8 @@
       "owner": "企业负责人",
       "any": "不限",
       "needReview": "需核实",
+      "hasDraft": "有新草稿",
+      "mine": "我负责的",
       "clear": "清除筛选"
     },
     "page": {
@@ -135,9 +137,11 @@
       "unnamed": "（未命名）"
     },
     "empty": {
-      "title": "暂无可展示内容",
+      "title": "双源确认为空",
       "body": "当前身份可见原生 Agent 0 个，可查看治理记录 0 条。",
-      "filteredTitle": "当前筛选无结果",
+      "unverifiedTitle": "未核实",
+      "unverifiedBody": "原生或治理来源不完整，不能把空列表当成确认无数据。",
+      "filteredTitle": "筛选无结果",
       "filteredBody": "待纳管对象没有企业字段，选中具体企业条件时不匹配。"
     },
     "bind": {

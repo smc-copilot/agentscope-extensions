@@ -92,6 +92,7 @@ def overview(
     status: Annotated[ExpertStatus | None, Query()] = None,
     relation: Annotated[RelationState | None, Query()] = None,
     include_archived: Annotated[bool, Query()] = False,
+    has_workbench_draft: Annotated[bool | None, Query()] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1)] = DEFAULT_PAGE_SIZE,
 ) -> GovernanceOverview:
@@ -106,6 +107,7 @@ def overview(
             status=status,
             relation=relation,
             include_archived=include_archived,
+            has_workbench_draft=has_workbench_draft,
             page=page,
             page_size=page_size,
         ),

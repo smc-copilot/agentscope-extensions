@@ -478,14 +478,49 @@ def view(state, p, expert_id):
     expert = scope(state, p, expert_id)
     health, reason = state.governance_service.binding_health(p, expert.agent_id)
     ok = health.value == "HEALTHY"
+    manages = p.can_manage_experts()
+    archived = expert.deleted_at is not None or expert.status == ExpertStatus.ARCHIVED
+    native_status, agents = state.governance_service.native_list(p)
+    record = agents.get(expert.agent_id) if native_status.complete else None
+    capabilities = {
+        "can_edit_native": bool(record and record.get("editable"))
+        and manages
+        and not archived,
+        "can_edit_metadata": manages and not archived,
+        "can_debug": manages and ok and not archived,
+        "can_archive": manages and not archived,
+        "can_view_authorizations": manages and not archived,
+        "can_view_subscriptions": manages and not archived,
+        "can_view_resources": manages and not archived,
+    }
+    native = None
+    if record:
+        native = {
+            "agent_id": record["id"],
+            "name": record.get("name"),
+            "source": record.get("source"),
+            "user_id": record.get("user_id"),
+            "editable": record.get("editable"),
+        }
+    debug_reason = None if capabilities["can_debug"] else (reason or "DEBUG_DENIED")
     return {
         "expert": expert,
         "model": model_summary(state, expert_id),
         "health": health,
+        "owners": {
+            "governance": expert.owner_id,
+            "native": expert.native_owner_id,
+        },
+        "capabilities": capabilities,
+        "native": native,
         "actions": {
             "read": {"allowed": True, "reason_code": None},
-            "edit": {"allowed": ok, "reason_code": reason},
+            "edit": {"allowed": ok and not archived, "reason_code": reason},
             "preflight": {"allowed": False, "reason_code": "DRAFT_REQUIRED"},
+            "debug_source": {
+                "allowed": capabilities["can_debug"],
+                "reason_code": debug_reason,
+            },
         },
         "service": {"state": "UNVERIFIED"},
     }
