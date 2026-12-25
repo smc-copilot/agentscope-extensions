@@ -21,6 +21,7 @@ interface Props {
   errors: MetadataErrors;
   taxonomy: TaxonomySnapshot | null;
   disabled?: boolean;
+  draftOnly?: boolean;
   /** Owner is read-only: it comes from the trusted principal, never typed. */
   ownerLabel: string;
   onChange: (patch: Partial<ExpertMetadataValues>) => void;
@@ -38,6 +39,7 @@ export function ExpertMetadataForm({
   errors,
   taxonomy,
   disabled,
+  draftOnly,
   ownerLabel,
   onChange,
 }: Props) {
@@ -141,6 +143,7 @@ export function ExpertMetadataForm({
         </div>
       </div>
 
+      {!draftOnly && (
       <div className="flex flex-col gap-1.5">
         <Label>{t("governance.form.status")}</Label>
         <Select
@@ -160,6 +163,8 @@ export function ExpertMetadataForm({
           </SelectContent>
         </Select>
       </div>
+      )}
+
 
       <div className="flex flex-col gap-1.5">
         <Label>{t("governance.form.tags")}</Label>

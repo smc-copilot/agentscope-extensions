@@ -84,7 +84,7 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers({ [ACTOR_CONTEXT_HEADER]: "admin" });
   const hasBody = options.body !== undefined;
   if (hasBody) headers.set("Content-Type", "application/json");

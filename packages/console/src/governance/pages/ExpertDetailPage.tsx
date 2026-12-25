@@ -218,6 +218,7 @@ export function ExpertDetailPage() {
           )}
         </div>
         <div className="flex flex-wrap gap-2">
+          {!archived && <Button onClick={() => navigate(`/experts/${expertId}/workbench`)}>专家工作台</Button>}
           <Button
             variant="outline"
             disabled={!canEditNative || !nativeAgent}

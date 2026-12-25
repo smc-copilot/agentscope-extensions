@@ -18,8 +18,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTranslation } from "@/i18n/useI18n";
 
 import type { ExpertView, GovernanceItem } from "../api/types";
-import { BindExistingDialog } from "../components/BindExistingDialog";
-import { CreateAndBindDialog } from "../components/CreateAndBindDialog";
+import { Pending } from "../workbench/Pending";
 import { GovernanceTable } from "../components/GovernanceTable";
 import { SourceCounts } from "../components/SourceCounts";
 import { useOverview } from "../hooks/useOverview";
@@ -58,9 +57,6 @@ export function ExpertGovernancePage() {
   );
   const { data: taxonomy } = useTaxonomy();
 
-  const [bindTarget, setBindTarget] = useState<string | null>(null);
-  const [bindOpen, setBindOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
 
   useEffect(() => {
     setSearchDraft(filters.q ?? "");
@@ -97,15 +93,12 @@ export function ExpertGovernancePage() {
           <Button
             variant="outline"
             disabled={!globals.can_bind_existing}
-            onClick={() => {
-              setBindTarget(null);
-              setBindOpen(true);
-            }}
+            onClick={() => navigate("/experts/adopt")}
           >
             <Link2 className="size-3.5" />
             {t("governance.actions.bindExisting")}
           </Button>
-          <Button disabled={!globals.can_create_expert} onClick={() => setCreateOpen(true)}>
+          <Button disabled={!globals.can_create_expert} onClick={() => navigate("/experts/new")}>
             <Plus className="size-3.5" />
             {t("governance.actions.createExpert")}
           </Button>
@@ -119,6 +112,7 @@ export function ExpertGovernancePage() {
           </Button>
         </div>
       </header>
+      <Pending key={me.subject} />
 
       <Tabs value={filters.tab} onValueChange={(value) => update({ tab: value as OverviewTab })}>
         <TabsList>
@@ -230,10 +224,7 @@ export function ExpertGovernancePage() {
           taxonomy={taxonomy ?? null}
           filtered={hasActiveFilters(filters)}
           onClearFilters={() => setSearchParams(new URLSearchParams(), { replace: true })}
-          onBind={(agentId) => {
-            setBindTarget(agentId);
-            setBindOpen(true);
-          }}
+          onBind={(agentId) => navigate("/experts/adopt", { state: { agentId } })}
           onOpenDetail={(expertId) => openDetail({ expert_id: expertId })}
           onDebug={(agentId) => navigate(`/chat/${agentId}`)}
         />
@@ -266,22 +257,6 @@ export function ExpertGovernancePage() {
         </nav>
       )}
 
-      {overview && (
-        <BindExistingDialog
-          open={bindOpen}
-          onOpenChange={setBindOpen}
-          overview={overview}
-          initialAgentId={bindTarget}
-          ownerLabel={me.display_name ?? me.subject}
-          onBound={openDetail}
-        />
-      )}
-      <CreateAndBindDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        ownerLabel={me.display_name ?? me.subject}
-        onBound={openDetail}
-      />
     </div>
   );
 }

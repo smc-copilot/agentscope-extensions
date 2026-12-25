@@ -1,3 +1,4 @@
+import { WorkbenchPage } from "./workbench/WorkbenchPage";
 import type { ReactNode } from "react";
 import type { RouteObject } from "react-router-dom";
 
@@ -26,6 +27,9 @@ export const governanceRouteChildren: RouteObject[] = [
       { path: "/governance/members", element: <MembersPage /> },
       // Static before parameterised: `taxonomy` is a page, not an expert id.
       { path: "/experts/taxonomy", element: <TaxonomyPage /> },
+      { path: "/experts/new", element: <WorkbenchPage mode="new" /> },
+      { path: "/experts/adopt", element: <WorkbenchPage mode="adopt" /> },
+      { path: "/experts/:expertId/workbench", element: <WorkbenchPage mode="edit" /> },
       { path: "/experts/:expertId", element: <ExpertDetailPage /> },
       { path: "/experts/:expertId/resources", element: <ExpertResourcesPage /> },
       {

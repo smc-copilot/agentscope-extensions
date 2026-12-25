@@ -67,7 +67,8 @@ def test_fresh_database_is_current_schema(tmp_path: Path) -> None:
     version = conn.execute("SELECT MAX(version) AS v FROM schema_version").fetchone()[
         "v"
     ]
-    assert version == SCHEMA_VERSION == 11
+    assert "workbench_intent" in _tables(conn)
+    assert version == SCHEMA_VERSION == 12
     assert "platform_member" in _tables(conn)
     assert "governance_credential" in _tables(conn)
     assert "governance_session" in _tables(conn)

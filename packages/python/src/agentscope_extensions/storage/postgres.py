@@ -35,7 +35,7 @@ def statements_from_script(script: str) -> list[str]:
     kept: list[str] = []
     for line in script.splitlines():
         stripped = line.strip()
-        if stripped.upper().startswith("PRAGMA"):
+        if stripped.startswith("--") or stripped.upper().startswith("PRAGMA"):
             continue
         kept.append(line)
     parts: list[str] = []
