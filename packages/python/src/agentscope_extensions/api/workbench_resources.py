@@ -113,7 +113,15 @@ class Selection(Strict):
         return self
 
 
+class Profile(Strict):
+    image_digest: str
+    dependency_lock_ref: str
+    mount_policy_ref: str
+    egress_policy_ref: str
+
+
 class Entry(Selection):
+    runtime_profile: Profile | None = None
     name: Annotated[str, Field(min_length=1, max_length=128)]
     subjects: list[Short] = Field(min_length=1)
     tools: list[Id] = Field(default_factory=list, max_length=200)
@@ -123,6 +131,8 @@ class Entry(Selection):
 
     @model_validator(mode="after")
     def policy(self):
+        if self.kind != "RUNTIME" and self.runtime_profile is not None:
+            raise ValueError("only registered environments can declare a profile")
         if (self.kind == "MCP") != bool(self.tools) or len(self.tools) != len(
             set(self.tools)
         ):
@@ -148,13 +158,6 @@ class Tools(Strict):
 
 class ReadOnlyAsset(Strict):
     read_only: Literal[True]
-
-
-class Profile(Strict):
-    image_digest: str
-    dependency_lock_ref: str
-    mount_policy_ref: str
-    egress_policy_ref: str
 
 
 class Item(Selection):
@@ -253,14 +256,46 @@ def catalog(state, p):
 
 
 def projection(entries):
-    return [e.model_dump(exclude={"subjects"}) for _, e in sorted(entries.items())]
+    return [
+        e.model_dump(exclude={"subjects"}, exclude_none=True)
+        for _, e in sorted(entries.items())
+    ]
+
+
+def registered_profile(entry: Entry) -> Profile:
+    # Preserve incomplete catalog records as visibly unverified drafts.
+    return entry.runtime_profile or Profile(
+        image_digest="",
+        dependency_lock_ref="",
+        mount_policy_ref="",
+        egress_policy_ref="",
+    )
+
+
+def valid_runtime_pair(body):
+    count = sum(item.kind == "RUNTIME" for item in body.items)
+    return count <= 1 and bool(count) == (body.runtime_profile is not None)
 
 
 def validate_selection(body, old, entries):
+    # Existing drafts must remain readable so their owners can repair them.
+    if not valid_runtime_pair(body):
+        reject("RUNTIME_PROFILE_MISMATCH", 422)
     previous = {i["item_id"]: i for i in old["items"]}
     for item in body.items:
         before = previous.get(item.item_id)
-        if before == item.model_dump(exclude_unset=True):
+        unchanged = before == item.model_dump(exclude_unset=True)
+        if item.kind == "RUNTIME":
+            entry = entries.get(item.key())
+            if entry is None:
+                if (
+                    not unchanged
+                    or body.runtime_profile.model_dump() != old["runtime_profile"]
+                ):
+                    reject("RESOURCE_UNAVAILABLE", 422)
+            elif body.runtime_profile != registered_profile(entry):
+                reject("RUNTIME_PROFILE_MISMATCH", 422)
+        if unchanged:
             continue
         if before is None:
             try:
@@ -323,6 +358,14 @@ def issue_list(body, model, entries):
             "核对模型配置",
             role="平台管理员",
         )
+    if not valid_runtime_pair(body):
+        add(
+            "RUNTIME_PROFILE_MISMATCH",
+            "/runtime_profile",
+            "运行环境数量或配置不一致",
+            "清除多余配置或重新选择一个登记环境",
+            role="环境管理员",
+        )
     refs = {i.resource_ref for i in body.items}
     for item in body.items:
         base = "/items/" + item.item_id
@@ -360,6 +403,16 @@ def issue_list(body, model, entries):
             )
         elif item.kind == "RUNTIME":
             profile = body.runtime_profile
+            if entry and profile != registered_profile(entry):
+                add(
+                    "RUNTIME_PROFILE_MISMATCH",
+                    "/runtime_profile",
+                    "运行环境登记配置已变化",
+                    "重新选择登记环境并核对配置",
+                    item,
+                    "环境管理员",
+                    "BLOCKER",
+                )
             missing = profile is None or not all(
                 (
                     profile.image_digest,

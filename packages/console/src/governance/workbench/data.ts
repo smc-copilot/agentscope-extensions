@@ -29,6 +29,7 @@ export interface Selection {
   digest: string;
 }
 export type Entry = Selection & {
+  runtime_profile?: Profile;
   name: string;
   description: string;
   tools: string[];

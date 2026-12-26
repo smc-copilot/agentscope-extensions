@@ -3005,6 +3005,8 @@ components:
                   type: string
               allow_full:
                 type: boolean
+              runtime_profile:
+                $ref: '#/components/schemas/WBRuntimeProfile'
               dependencies:
                 type: array
                 items:

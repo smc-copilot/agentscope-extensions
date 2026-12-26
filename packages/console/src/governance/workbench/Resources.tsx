@@ -21,6 +21,7 @@ import {
   type Item,
   type Entry,
   type Kind,
+  type Profile,
 } from "./data";
 
 const icons = {
@@ -41,10 +42,11 @@ type Result = { entries: Entry[]; source_state: string; catalog_token: string };
 type Props = {
   id: string;
   items: Item[];
-  change: (next: Item[]) => void;
+  change: (next: Item[], runtime: Profile | null) => void;
+  profile: Profile | null;
   disabled: boolean;
 };
-export function Resources({ id, items, change, disabled }: Props) {
+export function Resources({ id, items, change, disabled, profile }: Props) {
   const [open, show] = useState<Kind | null>(null);
   const [staged, stage] = useState<Item[]>([]);
   const [catalog, load] = useState<Entry[]>([]);
@@ -84,6 +86,27 @@ export function Resources({ id, items, change, disabled }: Props) {
   }, [id, reload]);
   const lookup = (i: Item) => catalog.find((e) => keyOf(e) === keyOf(i));
   const matching = (e: Entry) => staged.find((i) => keyOf(i) === keyOf(e));
+  const currentRuntime = staged.find((t) => t.kind === "RUNTIME");
+  const conflicts = (entry: Entry) =>
+    entry.kind === "RUNTIME" && !!currentRuntime && !matching(entry);
+  function apply(next: Item[]) {
+    const runtime = next.find((t) => t.kind === "RUNTIME");
+    if (!runtime) return change(next, null);
+    if (items.some((t) => t.item_id === runtime.item_id)) {
+      return change(next, profile);
+    }
+    const entry = lookup(runtime);
+    if (!entry) {
+      hint("目录已变化，请重新选择运行环境。");
+      return;
+    }
+    change(next, entry.runtime_profile ?? {
+      image_digest: "",
+      dependency_lock_ref: "",
+      mount_policy_ref: "",
+      egress_policy_ref: "",
+    });
+  }
   function begin(k: Kind, f = "") {
     stage(items);
     search("");
@@ -185,7 +208,7 @@ export function Resources({ id, items, change, disabled }: Props) {
                   variant="ghost"
                   disabled={disabled}
                   aria-label={"移除" + t.resource_ref}
-                  onClick={() => remove(t, items, change)}
+                  onClick={() => remove(t, items, apply)}
                 >
                   <Trash2 />
                 </Button>
@@ -253,6 +276,11 @@ export function Resources({ id, items, change, disabled }: Props) {
               ) : !rows.length ? (
                 "没有匹配的可选资源"
               ) : null}
+              {open === "RUNTIME" && currentRuntime && (
+                <p className="text-muted-foreground text-xs">
+                  仅可选择一个运行环境。更换前请先取消已选环境。
+                </p>
+              )}
               {rows.map((e) => (
                 <div
                   key={keyOf(e)}
@@ -264,6 +292,7 @@ export function Resources({ id, items, change, disabled }: Props) {
                   <input
                     type="checkbox"
                     aria-label={"选择" + e.name}
+                    disabled={conflicts(e)}
                     checked={!!matching(e)}
                     onChange={() => {
                       choose(keyOf(e));
@@ -386,6 +415,7 @@ export function Resources({ id, items, change, disabled }: Props) {
                     </>
                   ) : (
                     <Button
+                      disabled={conflicts(selected)}
                       onClick={() =>
                         stage([...staged, defaultItem(selected, staged.length)])
                       }
@@ -426,7 +456,7 @@ export function Resources({ id, items, change, disabled }: Props) {
               <Button
                 disabled={disabled || !!invalid}
                 onClick={() => {
-                  change(staged);
+                  apply(staged);
                   show(null);
                 }}
               >

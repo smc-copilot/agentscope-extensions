@@ -772,19 +772,8 @@ function Editor({
                 id={bound}
                 items={body.items}
                 disabled={disabled}
-                change={(items) =>
-                  patch({
-                    items,
-                    runtime_profile: items.some((item) => item.kind === "RUNTIME")
-                      ? (body.runtime_profile ?? {
-                          image_digest: "",
-                          dependency_lock_ref: "",
-                          mount_policy_ref: "",
-                          egress_policy_ref: "",
-                        })
-                      : null,
-                  })
-                }
+                profile={body.runtime_profile}
+                change={(items, runtime_profile) => patch({ items, runtime_profile })}
               />
             </aside>
           </div>
