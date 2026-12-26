@@ -198,7 +198,7 @@ export function ExpertDetailPage() {
 
   const archived = expert.status === "archived" || !!expert.deleted_at;
   const health = healthDisplay(expert.binding_health);
-  const reason = reasonKey(expert.reason_code ?? row?.reason_code);
+  const reason = reasonKey(expert.reason_code);
   const canEditMetadata = allows(row?.capabilities, "edit_metadata") && !archived;
   const canArchive = allows(row?.capabilities, "archive") && !archived;
   const canDebug = row ? canDebugRow(row) : false;
@@ -323,7 +323,7 @@ export function ExpertDetailPage() {
           <BindingSummary
             native={row?.native}
             health={expert.binding_health}
-            reasonCode={expert.reason_code ?? row?.reason_code}
+            reasonCode={expert.reason_code}
             agentId={expert.agent_id}
           />
 
