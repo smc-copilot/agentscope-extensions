@@ -243,7 +243,10 @@ export function ExpertGovernancePage() {
           filtered={hasActiveFilters(filters)}
           unverified={overview.total === null || overview.total === undefined}
           onClearFilters={() => setSearchParams(new URLSearchParams(), { replace: true })}
-          onBind={(agentId) => navigate("/experts/adopt", { state: { agentId } })}
+          onBind={(agentId) => {
+            const native = items.find((row) => row.native?.agent_id === agentId)?.native;
+            navigate("/experts/adopt", { state: { agentId, agentName: native?.name ?? "" } });
+          }}
           onOpenDetail={(expertId) => openDetail({ expert_id: expertId })}
           onDebug={(agentId) => navigate(`/chat/${agentId}`)}
         />

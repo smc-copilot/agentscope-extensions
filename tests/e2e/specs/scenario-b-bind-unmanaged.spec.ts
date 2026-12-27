@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Response } from "@playwright/test";
 
 import {
   NATIVE_USERS,
@@ -60,26 +60,73 @@ test.describe.serial("scenario B — bind an unmanaged native agent", () => {
 
     await unmanaged.getByRole("button", { name: "Bind", exact: true }).click();
 
-    const dialog = page.getByRole("dialog");
+    await expect(page).toHaveURL(/\/experts\/adopt$/);
+    await expect(page.getByRole("heading", { name: "纳管已有 Agent", exact: true })).toBeVisible();
     await expect(
-      dialog.getByRole("heading", { name: "Bind an existing agent" }),
+      page.getByText(`已选择 ${target.id}。原生配置将在纳管后回读。`, { exact: true }),
     ).toBeVisible();
 
-    // The governance name defaults to the native name and is independent
-    // afterwards, so the spec renames it to tell the two apart later.
-    const nameField = dialog.getByLabel("Governance name");
-    await expect(nameField).toHaveValue("Sales Analyst");
-    await nameField.fill("Sales Analyst (governed)");
+    // No second selection: the clicked row must have seeded the correct name.
+    const nameField = page.getByLabel("Governance name", { exact: true });
+    const governedName = "Sales Analyst (governed)";
+    await expect(nameField).toHaveValue(target.data.name);
+    await nameField.fill(governedName);
 
-    await dialog.getByRole("button", { name: "Bind", exact: true }).click();
+    const confirmations: string[] = [];
+    page.once("dialog", async (dialog) => {
+      confirmations.push(dialog.type(), dialog.message());
+      await dialog.accept();
+    });
+    const bindings = "/api/v1/expert-governance/bindings";
+    const draftResponses: Response[] = [];
+    page.on("response", (res) => {
+      if (res.request().method() === "PUT" && new URL(res.url()).pathname.endsWith("/draft")) {
+        draftResponses.push(res);
+      }
+    });
+    const writes: string[] = [];
+    page.on("request", (req) => {
+      const path = new URL(req.url()).pathname;
+      if (req.method() === "POST" && path === bindings) writes.push(path);
+      if (req.method() === "PUT" && path.endsWith("/draft")) writes.push(path);
+    });
+    const [binding] = await Promise.all([
+      page.waitForResponse((r) =>
+        r.request().method() === "POST" && new URL(r.url()).pathname === bindings,
+      ),
+      page.getByRole("button", { name: "纳管并保存草稿", exact: true }).click(),
+    ]);
+    expect(confirmations).toEqual(["confirm", "仅纳管所选 Agent 并保存草稿，不修改原生配置。确认继续？"]);
+    expect(binding.status()).toBe(201);
+    expect(binding.request().postDataJSON()).toMatchObject({
+      agent_id: target.id, meta: { name: governedName },
+    });
+    const expert = await binding.json();
+    expect(expert).toMatchObject({ agent_id: target.id, name: governedName, status: "draft" });
+    expect(expert.expert_id).toMatch(/^exp_[A-Za-z0-9_-]+$/);
+    const detail = `/experts/${expert.expert_id}`;
+    await expect(page).toHaveURL(new URL(`${detail}/workbench`, page.url()).href);
+    await expect(page.getByText("草稿 v1", { exact: true })).toBeVisible();
+    await expect(nameField).toHaveValue(governedName);
+    expect(draftResponses.length).toBe(1);
+    const [saved] = draftResponses;
+    expect(new URL(saved.url()).pathname).toBe(`/api/v1${detail}/draft`);
+    expect(saved.status()).toBe(200);
+    expect((await saved.json()).edit_version).toBe(1);
+    const current = await page.request.get(`/api/v1${detail}/workbench`);
+    expect(current.status()).toBe(200);
+    expect(await current.json()).toMatchObject({
+      expert: { agent_id: target.id, expert_id: expert.expert_id },
+      draft: {
+        edit_version: 1,
+        body: { name: governedName, native: { system_prompt: `Test prompt for ${target.id}` } },
+      },
+    });
+    expect(writes).toEqual([bindings, `/api/v1${detail}/draft`]);
 
-    await expect(page).toHaveURL(/\/experts\/exp_[A-Za-z0-9_-]+$/);
-    await expect(
-      page.getByRole("heading", { name: "Sales Analyst (governed)" }),
-    ).toBeVisible();
-
-    // Exact match matters: the decoy's record id contains this one as a
-    // substring, so a loose assertion would pass for the wrong agent.
+    // The save now lands in the workbench. Retain the exact detail checks.
+    await page.goto(detail);
+    await expect(page.getByRole("heading", { name: governedName, exact: true })).toBeVisible();
     await expect(page.getByText(target.id, { exact: true })).toBeVisible();
 
     const metrics = await nativeMetrics(request);

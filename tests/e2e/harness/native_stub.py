@@ -62,7 +62,16 @@ def _record(
         "source": source,
         "editable": editable,
         "shared_with": list(shared_with),
-        "data": {"id": f"data_{record_id}", "name": name},
+        "data": {
+            "id": f"data_{record_id}",
+            "name": name,
+            "system_prompt": f"Test prompt for {record_id}",
+            "chat_config": {
+                "context_config": {},
+                "react_config": {},
+                "invite_config": {},
+            },
+        },
     }
 
 

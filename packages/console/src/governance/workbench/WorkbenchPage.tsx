@@ -155,6 +155,10 @@ function Editor({
   const [bound, setBound] = useState(id);
   const [body, set] = useState<Body>(() => ({
     ...emptyBody(),
+    // A row action already selected this agent. Seed the editable name once.
+    ...(mode === "adopt" && agent && typeof location.state?.agentName === "string"
+      ? { name: location.state.agentName }
+      : {}),
     ...resume?.meta,
   }));
   const [ready, init] = useState(false);
